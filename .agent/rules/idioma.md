@@ -1,0 +1,1 @@
+Responde siempre en español, incluyendo planes, explicaciones y comentarios en el código.

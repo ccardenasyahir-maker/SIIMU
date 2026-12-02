@@ -5,18 +5,20 @@ Maqueta de interfaces (sin base de datos). Los datos de ejemplo están en `datos
 ## Cómo correrlo (VS Code)
 1. Abrir esta carpeta en VS Code.
 2. Terminal: `pip install -r requirements.txt`
-3. Terminal: `python app.py`
-4. Abrir http://127.0.0.1:5000
+3. Copiar `.env.example` a `.env` y colocar los datos de conexión de SQL Server (Monster ASP).
+4. Probar conexión (opcional): `python db.py`
+5. Terminal: `python app.py`
+6. Abrir http://127.0.0.1:5000
 
-## Usuarios de prueba
-| Rol | Usuario | Contraseña |
+## Usuarios y roles en base de datos (`Correcciones.sql`)
+| Apartado | Rol en `dbo.Usuarios` | Usuarios (`dbo.Credenciales`) |
 |---|---|---|
-| Administrador | admin1 | admin123 |
-| Inspector | inspector1 | insp123 |
-| Empleado (Obras Públicas) | jefe_obras | jefe123 |
-| Empleado (Aseo Urbano) | jefe_aseo | jefe123 |
-| Inspectores 2 y 3 | inspector2, inspector3 | insp123 |
-| Ciudadano | cualquier nombre + identidad de 13 dígitos (ej. 0801-1990-12345) | - |
+| Administrador | `Administrador` | `carlos.mendoza` |
+| Inspector | `Inspector` | `mateo.vargas`, `camila.flores`, `javier.reyes`, `isabella.cruz`, `sebastian.ortiz` |
+| Empleados | `Jefe Ordenamiento Territorial`, `Jefe Justicia`, `Jefe Obras Públicas`, `Jefe Aseo Urbano`, `Jefe Unidad Ambiental`, `Jefe Gerencia de Proyectos` | `sofia.ramirez`, `fernando.castillo`, `valeria.herrera`, `andres.morales`, `lucia.gomez`, `diego.navarro` |
+| Ciudadanos | Sin usuario ni credenciales en BD | Nombre + identidad de 13 dígitos (ej. `0801-1990-12345`) |
+
+> Opcional: puede ejecutar `python scripts/hash_credenciales.py` para convertir las contraseñas en texto plano de `dbo.Credenciales` a hashes seguros (el login soporta ambos formatos).
 
 ## Probar desde el celular
 Con el celular en la misma red Wi-Fi: `flask run --host=0.0.0.0` y abrir `http://IP-DE-LA-PC:5000`.

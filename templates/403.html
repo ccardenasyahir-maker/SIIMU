@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block titulo %} - Acceso denegado{% endblock %}
+{% block subtitulo %}Acceso denegado{% endblock %}
+{% block contenido %}
+<section class="caja">
+    <div class="barra-rol" style="background: var(--rojo)"></div>
+    <h2>No tiene permisos para este apartado</h2>
+    <p class="ayuda">
+        Su sesión actual pertenece a <strong>{{ sesion.rol_db or ROLES.get(sesion.rol, 'su rol') }}</strong>
+        y no está autorizada para acceder a esta sección.
+    </p>
+    {% if sesion.rol %}
+        <a class="btn" style="text-align:center" href="{{ url_for('panel') }}">Volver a mi panel</a>
+    {% else %}
+        <a class="btn" style="text-align:center" href="{{ url_for('inicio') }}">Ir al inicio</a>
+    {% endif %}
+</section>
+{% endblock %}

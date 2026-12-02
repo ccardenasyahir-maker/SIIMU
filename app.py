@@ -3,6 +3,7 @@ SIIMU - Sistema de Inspeccion de Incidencias y Mantenimiento Urbano
 Para correr:  python app.py   y abrir  http://127.0.0.1:5000
 """
 
+from datetime import timedelta
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash, send_from_directory
 
@@ -10,10 +11,14 @@ import os
 from uuid import uuid4
 
 import datos
+import db
 
 app = Flask(__name__)
-app.secret_key = "cambiar-esto-en-produccion"  # necesario para la sesion
+app.secret_key = os.getenv("FLASK_SECRET_KEY", "cambiar-esto-en-produccion")
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # fotos de hasta 16 MB
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
 EXTENSIONES_FOTO = {".jpg", ".jpeg", ".png", ".webp"}
 
 ROLES = {
@@ -25,15 +30,74 @@ ROLES = {
 
 
 # ---------------------------------------------------------------------------
-# Utilidades
+# Utilidades y control de acceso por rol
 # ---------------------------------------------------------------------------
+def _es_ruta_api():
+    return request.path.startswith("/api/")
+
+
+@app.before_request
+def validar_sesion_activa():
+    """Revalida la sesión contra SQL Server para roles autenticados."""
+    if request.endpoint in (None, "static", "inicio", "login", "salir"):
+        return None
+
+    rol = session.get("rol")
+    if not rol:
+        return None
+
+    if rol not in ROLES:
+        session.clear()
+        return None
+
+    if rol == "ciudadano":
+        if not session.get("nombre"):
+            session.clear()
+        return None
+
+    uid = session.get("uid")
+    if not isinstance(uid, int):
+        session.clear()
+        if _es_ruta_api():
+            return jsonify({"error": "Sesión inválida. Inicie sesión nuevamente."}), 401
+        flash("Su sesión no es válida. Inicie sesión nuevamente.", "error")
+        return redirect(url_for("inicio"))
+
+    usuario_bd = datos.obtener_usuario_por_id(uid)
+    if (
+        not usuario_bd
+        or usuario_bd["rol"] != rol
+        or (rol == "empleado" and not usuario_bd["depto"])
+    ):
+        session.clear()
+        if _es_ruta_api():
+            return jsonify({"error": "Sesión revocada o permisos actualizados."}), 401
+        flash("Su sesión ya no es válida o sus permisos cambiaron. Inicie sesión nuevamente.", "error")
+        return redirect(url_for("inicio"))
+
+    session["nombre"] = usuario_bd["nombre"]
+    session["usuario"] = usuario_bd["usuario"]
+    session["rol_db"] = usuario_bd["rol_db"]
+    session["depto"] = usuario_bd["depto"]
+    session["depto_id"] = usuario_bd["depto_id"]
+    return None
+
+
 def rol_requerido(*roles):
-    """Protege una pantalla: solo entran los roles indicados."""
+    """Protege una pantalla o API: exige sesión válida y uno de los roles permitidos."""
     def decorador(f):
         @wraps(f)
         def envoltura(*args, **kwargs):
-            if session.get("rol") not in roles:
+            rol_actual = session.get("rol")
+            if not rol_actual:
+                if _es_ruta_api():
+                    return jsonify({"error": "Debe iniciar sesión para acceder."}), 401
+                flash("Inicie sesión para continuar.", "error")
                 return redirect(url_for("inicio"))
+            if rol_actual not in roles:
+                if _es_ruta_api():
+                    return jsonify({"error": "No tiene permisos para acceder a este recurso."}), 403
+                abort(403)
             return f(*args, **kwargs)
         return envoltura
     return decorador
@@ -60,6 +124,21 @@ def _guardar_foto(archivo):
     nombre = uuid4().hex + ext
     archivo.save(os.path.join(app.static_folder, "uploads", nombre))
     return nombre, None
+
+
+@app.errorhandler(403)
+def acceso_denegado(_):
+    if _es_ruta_api():
+        return jsonify({"error": "No tiene permisos para acceder a este recurso."}), 403
+    return render_template("403.html"), 403
+
+
+@app.errorhandler(db.ErrorConexionBD)
+def error_base_datos(err):
+    app.logger.error("Error de base de datos: %s", err)
+    if _es_ruta_api():
+        return jsonify({"error": "No se pudo conectar con la base de datos."}), 503
+    return render_template("error_bd.html"), 503
 
 
 @app.errorhandler(413)
@@ -89,6 +168,7 @@ def login(rol):
         abort(404)
 
     error = None
+    usuario_previo = ""
     if request.method == "POST":
         if rol == "ciudadano":
             nombre = request.form.get("nombre", "").strip()
@@ -98,23 +178,44 @@ def login(rol):
             elif not datos.identidad_valida(identidad):
                 error = "El número de identidad debe tener 13 dígitos. Ejemplo: 0801-1990-12345."
             else:
-                # La identidad NO se guarda: solo se usa para validar el acceso.
+                # Ciudadano: acceso restringido sin credenciales en BD; la identidad no se guarda.
                 session.clear()
-                session.update(rol="ciudadano", nombre=nombre, depto=None)
+                session.permanent = True
+                session.update(
+                    rol="ciudadano",
+                    rol_db="Ciudadano",
+                    usuario=None,
+                    nombre=nombre,
+                    depto=None,
+                    depto_id=None,
+                    uid=None,
+                )
                 return redirect(url_for("panel"))
         else:
-            usuario = datos.autenticar(
-                request.form.get("usuario", "").strip(),
-                request.form.get("clave", ""),
-                rol,
-            )
+            usuario_previo = request.form.get("usuario", "").strip()
+            clave = request.form.get("clave", "")
+            try:
+                usuario, error = datos.autenticar_portal(usuario_previo, clave, rol)
+            except db.ErrorConexionBD as exc:
+                app.logger.error("Error de conexión en login: %s", exc)
+                usuario = None
+                error = "No se pudo conectar con la base de datos. Verifique la configuración de conexión."
+
             if usuario:
                 session.clear()
-                session.update(rol=rol, nombre=usuario["nombre"], depto=usuario["depto"], uid=usuario.get("id"))
+                session.permanent = True
+                session.update(
+                    rol=usuario["rol"],
+                    rol_db=usuario["rol_db"],
+                    usuario=usuario["usuario"],
+                    nombre=usuario["nombre"],
+                    depto=usuario["depto"],
+                    depto_id=usuario["depto_id"],
+                    uid=usuario["id"],
+                )
                 return redirect(url_for("panel"))
-            error = "Usuario o contraseña incorrectos."
 
-    return render_template("login.html", rol=rol, error=error)
+    return render_template("login.html", rol=rol, error=error, usuario_previo=usuario_previo)
 
 
 @app.route("/salir")
@@ -139,8 +240,9 @@ def panel():
 @rol_requerido("admin", "inspector", "empleado", "ciudadano")
 def mapa():
     volver = url_for("panel") if session["rol"] == "admin" else None
+    lista_inspectores = datos.inspectores() if session["rol"] == "admin" else []
     return render_template("mapa.html", volver=volver, departamentos=datos.DEPARTAMENTOS,
-                           contacto=datos.CONTACTO_ALCALDIA, inspectores=datos.inspectores(),
+                           contacto=datos.CONTACTO_ALCALDIA, inspectores=lista_inspectores,
                            estados=datos.ESTADOS)
 
 
@@ -452,8 +554,10 @@ def inspector_rutas(modo="pendientes"):
 @solo_inspector
 def inspector_visita(rid):
     ruta = datos.obtener_ruta(rid)
-    if not ruta or ruta["inspector_id"] != session["uid"] or ruta["estado"] != "Pendiente":
+    if not ruta or ruta["estado"] != "Pendiente":
         abort(404)
+    if ruta["inspector_id"] != session["uid"]:
+        abort(403)
     es_auditoria = ruta["tipo"] == "Auditoría" and ruta["incidencia"]
     if request.method == "POST":
         resultado = request.form.get("resultado", "").strip()
@@ -475,8 +579,10 @@ def inspector_visita(rid):
 # ===========================================================================
 def _inc_de_mi_depto(iid):
     inc = datos.obtener_incidencia(iid)
-    if not inc or inc["depto"] != session["depto"]:
+    if not inc:
         abort(404)
+    if inc["depto"] != session["depto"]:
+        abort(403)
     return inc
 
 

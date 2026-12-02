@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block titulo %} - Error de conexión{% endblock %}
+{% block subtitulo %}Base de datos no disponible{% endblock %}
+{% block contenido %}
+<section class="caja">
+    <div class="barra-rol" style="background: var(--rojo)"></div>
+    <h2>No se pudo conectar con la base de datos</h2>
+    <p class="ayuda">
+        Verifique que el archivo <code>.env</code> tenga configurados los datos de conexión de SQL Server (Monster ASP)
+        y que el servidor esté accesible.
+    </p>
+    <a class="btn" style="text-align:center" href="{{ url_for('inicio') }}">Volver al inicio</a>
+</section>
+{% endblock %}

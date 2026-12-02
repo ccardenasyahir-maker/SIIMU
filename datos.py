@@ -7,8 +7,15 @@ funciones de abajo. Cuando exista la base de datos, solo hay que reescribir
 este archivo y las pantallas no se tocan.
 """
 
+import hmac
 import re
+import unicodedata
 from datetime import date, datetime
+
+import pyodbc
+from werkzeug.security import check_password_hash
+
+import db
 
 # ---------------------------------------------------------------------------
 # Catalogo: departamentos, colores y tipos de problema
@@ -51,18 +58,60 @@ CONTACTO_ALCALDIA = {
 }
 
 # ---------------------------------------------------------------------------
-# Usuarios de ejemplo (RRHH decide quien entra; no hay registro)
-# Las claves estan en texto plano SOLO para la maqueta.
-# Con la BD real deben guardarse con hash.
+# Mapeo de roles de dbo.Usuarios -> apartados de SIIMU
+# Los usuarios y credenciales se consultan directamente en SQL Server (Monster ASP).
 # ---------------------------------------------------------------------------
-USUARIOS = [
-    {"usuario": "admin1", "clave": "admin123", "rol": "admin", "nombre": "Administrador General", "depto": None},
-    {"id": 1, "usuario": "inspector1", "clave": "insp123", "rol": "inspector", "nombre": "Juan Carlos", "depto": None},
-    {"id": 2, "usuario": "inspector2", "clave": "insp123", "rol": "inspector", "nombre": "Jorge Luis", "depto": None},
-    {"id": 3, "usuario": "inspector3", "clave": "insp123", "rol": "inspector", "nombre": "Pedro Pablo", "depto": None},
-    {"usuario": "jefe_obras", "clave": "jefe123", "rol": "empleado", "nombre": "Jefe de Obras Públicas", "depto": "Obras Públicas"},
-    {"usuario": "jefe_aseo", "clave": "jefe123", "rol": "empleado", "nombre": "Jefe de Aseo Urbano", "depto": "Aseo Urbano"},
-]
+ROLES_BD = {
+    "administrador": "admin",
+    "inspector": "inspector",
+    "jefe ordenamiento territorial": "empleado",
+    "jefe justicia": "empleado",
+    "jefe obras publicas": "empleado",
+    "jefe aseo urbano": "empleado",
+    "jefe unidad ambiental": "empleado",
+    "jefe gerencia de proyectos": "empleado",
+}
+
+
+def _normalizar_texto(texto):
+    """Quita tildes, espacios extra y pasa a minúsculas para comparar roles."""
+    limpio = " ".join((texto or "").strip().split())
+    sin_tildes = "".join(
+        c for c in unicodedata.normalize("NFKD", limpio) if not unicodedata.combining(c)
+    )
+    return sin_tildes.lower()
+
+
+def mapear_rol_bd(rol_bd):
+    """Traduce Usuarios.Rol al rol interno ('admin', 'inspector', 'empleado') o None."""
+    return ROLES_BD.get(_normalizar_texto(rol_bd))
+
+
+def _verificar_clave(guardada, ingresada):
+    """Soporta contraseñas hasheadas (Werkzeug) y texto plano temporal de la BD."""
+    if not guardada or ingresada is None:
+        return False
+    if guardada.startswith(("scrypt:", "pbkdf2:", "argon2:")):
+        return check_password_hash(guardada, ingresada)
+    return hmac.compare_digest(guardada, ingresada)
+
+
+def _construir_usuario(fila):
+    """Convierte una fila SQL (Usuarios + Departamentos + Credenciales) en dict."""
+    uid, rol_bd, nombre, apellido, correo, depto_id, depto_nombre, usuario = fila[:8]
+    rol_app = mapear_rol_bd(rol_bd)
+    nombre_completo = " ".join(p for p in ((nombre or "").strip(), (apellido or "").strip()) if p)
+    depto_limpio = (depto_nombre or "").strip() or None
+    return {
+        "id": int(uid),
+        "usuario": (usuario or "").strip(),
+        "rol": rol_app,
+        "rol_db": (rol_bd or "").strip(),
+        "nombre": nombre_completo,
+        "correo": (correo or "").strip(),
+        "depto_id": int(depto_id) if depto_id is not None else None,
+        "depto": depto_limpio if rol_app == "empleado" else None,
+    }
 
 # ---------------------------------------------------------------------------
 # Datos de ejemplo. Las fechas se guardan en formato ISO (2026-10-23) y se
@@ -113,15 +162,15 @@ ACTIVIDADES = [
      "fecha": "2026-10-24", "instrucciones": "Rellenar con mezcla asfáltica", "autor": "Jefe de Obras Públicas"},
 ]
 
-# Rutas / visitas asignadas a inspectores (no son pins, son formularios de visita)
+# Rutas / visitas asignadas a inspectores (IDs alineados con los inspectores de Correcciones.sql: 8..12)
 RUTAS = [
-    {"id": "R001", "inspector_id": 1, "tipo": "Visita", "incidencia": None, "zona": "Bendeck", "fecha": "2026-10-23",
+    {"id": "R001", "inspector_id": 8, "tipo": "Visita", "incidencia": None, "zona": "Bendeck", "fecha": "2026-10-23",
      "lat": 15.4032, "lng": -87.7921, "notas": "", "estado": "Pendiente"},
-    {"id": "R002", "inspector_id": 1, "tipo": "Visita", "incidencia": None, "zona": "Inva", "fecha": "2026-10-23",
+    {"id": "R002", "inspector_id": 8, "tipo": "Visita", "incidencia": None, "zona": "Inva", "fecha": "2026-10-23",
      "lat": 15.4005, "lng": -87.7985, "notas": "", "estado": "Pendiente"},
-    {"id": "R003", "inspector_id": 1, "tipo": "Auditoría", "incidencia": "005", "zona": "Palermo", "fecha": "2026-10-23",
+    {"id": "R003", "inspector_id": 8, "tipo": "Auditoría", "incidencia": "005", "zona": "Palermo", "fecha": "2026-10-23",
      "lat": 15.4070, "lng": -87.7950, "notas": "Verificar nivel de ruido", "estado": "Pendiente"},
-    {"id": "R004", "inspector_id": 3, "tipo": "Auditoría", "incidencia": "003", "zona": "Palermo", "fecha": "2026-10-24",
+    {"id": "R004", "inspector_id": 10, "tipo": "Auditoría", "incidencia": "003", "zona": "Palermo", "fecha": "2026-10-24",
      "lat": 15.3988, "lng": -87.7940, "notas": "", "estado": "Terminada"},
 ]
 
@@ -145,12 +194,87 @@ HISTORIAL = []
 # ---------------------------------------------------------------------------
 # Funciones que usa app.py (esta es la "puerta" hacia los datos)
 # ---------------------------------------------------------------------------
+def autenticar_portal(usuario, clave, rol):
+    """
+    Autentica contra dbo.Credenciales + dbo.Usuarios + dbo.Departamentos.
+    Devuelve (usuario_dict, mensaje_error).
+    """
+    usuario_limpio = (usuario or "").strip()
+    if not usuario_limpio or not clave:
+        return None, "Ingrese su usuario y contraseña."
+
+    consulta = """
+        SELECT
+            u.id,
+            u.Rol,
+            u.Nombre,
+            u.Apellido,
+            u.Correo,
+            u.id_Departamento,
+            d.Nombre AS Departamento,
+            c.Usuario,
+            c.[Contraseña] AS Clave
+        FROM dbo.Credenciales AS c
+        INNER JOIN dbo.Usuarios AS u ON u.id = c.id_Usuario
+        INNER JOIN dbo.Departamentos AS d ON d.id = u.id_Departamento
+        WHERE c.Usuario = ?
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta, (usuario_limpio,))
+            fila = cur.fetchone()
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar credenciales: {exc}") from exc
+
+    if not fila or not _verificar_clave(fila[8], clave):
+        return None, "Usuario o contraseña incorrectos."
+
+    datos_usuario = _construir_usuario(fila)
+    if datos_usuario["rol"] is None:
+        return None, f"El rol '{datos_usuario['rol_db']}' no tiene acceso configurado en SIIMU."
+    if datos_usuario["rol"] != rol:
+        return None, f"Su cuenta ({datos_usuario['rol_db']}) no corresponde a este apartado de ingreso."
+    if datos_usuario["rol"] == "empleado" and not datos_usuario["depto"]:
+        return None, "Su cuenta de empleado no tiene un departamento asignado."
+
+    return datos_usuario, None
+
+
 def autenticar(usuario, clave, rol):
-    """Devuelve el usuario si usuario, clave y rol coinciden; si no, None."""
-    for u in USUARIOS:
-        if u["usuario"] == usuario and u["clave"] == clave and u["rol"] == rol:
-            return u
-    return None
+    """Devuelve el usuario si usuario, clave y rol coinciden en la BD; si no, None."""
+    datos_usuario, _ = autenticar_portal(usuario, clave, rol)
+    return datos_usuario
+
+
+def obtener_usuario_por_id(uid):
+    """Obtiene un usuario vigente desde SQL Server para revalidar la sesión activa."""
+    consulta = """
+        SELECT
+            u.id,
+            u.Rol,
+            u.Nombre,
+            u.Apellido,
+            u.Correo,
+            u.id_Departamento,
+            d.Nombre AS Departamento,
+            c.Usuario
+        FROM dbo.Usuarios AS u
+        INNER JOIN dbo.Departamentos AS d ON d.id = u.id_Departamento
+        INNER JOIN dbo.Credenciales AS c ON c.id_Usuario = u.id
+        WHERE u.id = ?
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta, (uid,))
+            fila = cur.fetchone()
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al validar usuario en BD: {exc}") from exc
+
+    if not fila:
+        return None
+    return _construir_usuario(fila)
 
 
 def identidad_valida(texto):
@@ -186,13 +310,44 @@ def color_depto(depto):
     return DEPARTAMENTOS[depto]["color"]
 
 
-# --- Inspectores -----------------------------------------------------------
+# --- Inspectores (consultados desde SQL Server) ----------------------------
 def inspectores():
-    return [u for u in USUARIOS if u["rol"] == "inspector"]
+    consulta = """
+        SELECT
+            u.id,
+            u.Rol,
+            u.Nombre,
+            u.Apellido,
+            u.Correo,
+            u.id_Departamento,
+            d.Nombre AS Departamento,
+            c.Usuario
+        FROM dbo.Usuarios AS u
+        INNER JOIN dbo.Departamentos AS d ON d.id = u.id_Departamento
+        INNER JOIN dbo.Credenciales AS c ON c.id_Usuario = u.id
+        ORDER BY u.id
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta)
+            filas = cur.fetchall()
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar inspectores: {exc}") from exc
+
+    resultado = []
+    for fila in filas:
+        u = _construir_usuario(fila)
+        if u["rol"] == "inspector":
+            resultado.append(u)
+    return resultado
 
 
 def obtener_inspector(iid):
-    return next((u for u in inspectores() if u["id"] == iid), None)
+    usuario = obtener_usuario_por_id(iid)
+    if usuario and usuario["rol"] == "inspector":
+        return usuario
+    return None
 
 
 def tiene_ruta_pendiente(iid):

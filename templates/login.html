@@ -24,7 +24,7 @@
             <p class="nota">Su identidad solo se usa para validar el ingreso; no se guarda.</p>
         {% else %}
             <label for="usuario">Usuario</label>
-            <input id="usuario" name="usuario" type="text" autocomplete="username" required>
+            <input id="usuario" name="usuario" type="text" value="{{ usuario_previo or '' }}" autocomplete="username" required>
             <label for="clave">Contraseña</label>
             <input id="clave" name="clave" type="password" autocomplete="current-password" required>
         {% endif %}
