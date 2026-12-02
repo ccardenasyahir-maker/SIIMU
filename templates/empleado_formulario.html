@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% set es_asignar = accion == 'asignar' %}
+{% block subtitulo %}{{ 'Asignar personal' if es_asignar else 'Contrarreporte' }}{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('empleado_incidencia', iid=i.id) }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina formulario">
+    <h2>{{ 'Asignar personal' if es_asignar else 'Enviar contrarreporte' }}</h2>
+    <div class="resumen">{{ i.tipo }} · {{ i.zona }} (incidencia {{ i.id }})</div>
+    {% if es_asignar %}
+    <form method="post">
+        <label for="personal">Personal o cuadrilla que enviará</label>
+        <input id="personal" name="personal" placeholder="Ej. Cuadrilla 2 (4 personas)" required>
+        <label for="fecha">Fecha de la atención</label>
+        <input id="fecha" name="fecha" type="date" value="{{ hoy }}" required>
+        <label for="instrucciones">Instrucciones</label>
+        <textarea id="instrucciones" name="instrucciones" placeholder="Ej. Rellenar el bache con mezcla asfáltica" required></textarea>
+        <button class="btn" type="submit">Asignar actividad</button>
+    </form>
+    {% else %}
+    <p class="nota">Este informe llega al administrador, quien enviará a un inspector a auditar el trabajo.</p>
+    <form method="post" enctype="multipart/form-data">
+        <label for="acciones">Acciones realizadas</label>
+        <textarea id="acciones" name="acciones" required></textarea>
+        <label for="observaciones">Observaciones (opcional)</label>
+        <textarea id="observaciones" name="observaciones"></textarea>
+        <label for="foto">Foto del trabajo (opcional)</label>
+        <input id="foto" name="foto" type="file" accept="image/*" data-preview="vista">
+        <img id="vista" class="vista-previa" alt="Vista previa de la foto">
+        <button class="btn" type="submit">Enviar contrarreporte</button>
+    </form>
+    <script src="{{ url_for('static', filename='js/foto_preview.js') }}"></script>
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block subtitulo %}Mis rutas y visitas{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina">
+    <h2>Tablero de actividades</h2>
+    <nav class="tabs" aria-label="Estado de las rutas">
+        <a href="{{ url_for('inspector_rutas') }}" {% if modo == 'pendientes' %}aria-current="page"{% endif %}>Pendientes</a>
+        <a href="{{ url_for('inspector_rutas', modo='terminadas') }}" {% if modo == 'terminadas' %}aria-current="page"{% endif %}>Terminadas</a>
+    </nav>
+    {% for r in lista %}
+    <article class="ruta-card {{ 'hecha' if modo == 'terminadas' }}">
+        <h3>{{ r.tipo }} · {{ r.zona }} <span class="sello">{{ r.id }}</span></h3>
+        <span>Fecha: {{ r.fecha|fcorta }} · Coordenadas: {{ '%.4f'|format(r.lat) }}, {{ '%.4f'|format(r.lng) }}</span>
+        {% if r.notas %}<span>Indicaciones: {{ r.notas }}</span>{% endif %}
+        {% if modo == 'terminadas' %}<span>Resultado: {{ r.resultado }}</span>{% if r.foto %}<img src="{{ url_for('static', filename='uploads/' ~ r.foto) }}" alt="Evidencia de la visita" style="max-width:220px;border-radius:10px;margin-top:6px">{% endif %}{% endif %}
+        {% if modo == 'pendientes' %}
+        <div class="acciones">
+            <a class="btn" href="{{ url_for('inspector_visita', rid=r.id) }}">Registrar visita</a>
+            <a class="btn" href="https://www.openstreetmap.org/?mlat={{ r.lat }}&mlon={{ r.lng }}#map=18/{{ r.lat }}/{{ r.lng }}" target="_blank" rel="noopener">Ver ubicación</a>
+            {% if r.tipo == 'Visita' %}<a class="btn" href="{{ url_for('inspector_nueva', lat=r.lat, lng=r.lng, zona=r.zona) }}">Reportar incidencia aquí</a>{% endif %}
+        </div>
+        {% endif %}
+    </article>
+    {% else %}
+    <p class="vacio">{{ 'No tiene rutas pendientes.' if modo == 'pendientes' else 'Todavía no ha terminado ninguna ruta.' }}</p>
+    {% endfor %}
+</section>
+{% endblock %}

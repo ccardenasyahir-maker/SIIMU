@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% set colores = {'admin': 'var(--naranja)', 'inspector': 'var(--verde)', 'empleado': 'var(--amarillo)', 'ciudadano': 'var(--rojo)'} %}
+{% block titulo %} - Ingreso {{ ROLES[rol] }}{% endblock %}
+{% block subtitulo %}{{ ROLES[rol] }}{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('inicio') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="caja">
+    <div class="barra-rol" style="background: {{ colores[rol] }}"></div>
+    <h2>Ingreso de {{ ROLES[rol]|lower }}</h2>
+    {% if rol == 'ciudadano' %}
+        <p class="ayuda">Escriba su nombre y número de identidad para consultar el mapa.</p>
+    {% else %}
+        <p class="ayuda">Use el usuario y la contraseña que le entregó Recursos Humanos.</p>
+    {% endif %}
+
+    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+
+    <form method="post" novalidate>
+        {% if rol == 'ciudadano' %}
+            <label for="nombre">Nombre completo</label>
+            <input id="nombre" name="nombre" type="text" placeholder="Ej. María Fernanda López" autocomplete="name" required>
+            <label for="identidad">Número de identidad</label>
+            <input id="identidad" name="identidad" type="text" inputmode="numeric" placeholder="0801-1990-12345" maxlength="15" required>
+            <p class="nota">Su identidad solo se usa para validar el ingreso; no se guarda.</p>
+        {% else %}
+            <label for="usuario">Usuario</label>
+            <input id="usuario" name="usuario" type="text" autocomplete="username" required>
+            <label for="clave">Contraseña</label>
+            <input id="clave" name="clave" type="password" autocomplete="current-password" required>
+        {% endif %}
+        <button class="btn" type="submit">Ingresar</button>
+    </form>
+</section>
+{% endblock %}

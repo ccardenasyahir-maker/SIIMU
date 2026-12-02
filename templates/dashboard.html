@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titulo %} - Reportes{% endblock %}
+{% block subtitulo %}Reportes{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('panel') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina" style="max-width:1150px">
+    <h2>Seleccione un reporte</h2>
+    <div class="rep-grid">
+        {% for r in reportes %}
+        <a class="rep-card" href="{{ url_for('reporte', numero=r.n) }}">
+            <span class="rep-num">Reporte {{ r.n }}</span>
+            <h3>{{ r.titulo }}</h3>
+            <p>{{ r.texto }}</p>
+            <span class="rep-meta">{{ r.resp }}{% if r.frecuencia %} · {{ r.frecuencia }}{% endif %}</span>
+            <span class="rep-abrir">Abrir <span aria-hidden="true">-&gt;</span></span>
+        </a>
+        {% endfor %}
+    </div>
+    <div class="acciones"><a class="btn btn-gris" href="{{ url_for('historial') }}">Historial de incidencias y tickets eliminados</a></div>
+</section>
+{% endblock %}

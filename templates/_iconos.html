@@ -1,0 +1,27 @@
+{# Iconos simples en SVG (macros reutilizables) #}
+{% macro admin() %}
+<svg viewBox="0 0 100 100" fill="none" stroke="#000" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+    <circle cx="50" cy="50" r="34"/><circle cx="50" cy="40" r="10"/><path d="M30 72c4-12 12-16 20-16s16 4 20 16"/>
+    <path d="M50 8v10M50 82v10M8 50h10M82 50h10M20 20l7 7M73 73l7 7M80 20l-7 7M27 73l-7 7"/>
+</svg>
+{% endmacro %}
+{% macro inspector() %}
+<svg viewBox="0 0 100 100" fill="none" stroke="#000" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+    <rect x="16" y="20" width="56" height="70" rx="6"/><path d="M34 14h20v12H34z"/>
+    <path d="M26 42l5 5 9-10M26 60l5 5 9-10M26 78l5 5 9-10M48 44h14M48 62h14M48 80h14"/><path d="M80 34v52a6 6 0 0 1-6 6H40"/>
+</svg>
+{% endmacro %}
+{% macro empleado() %}
+<svg viewBox="0 0 100 100" aria-hidden="true">
+    <circle cx="50" cy="28" r="18" fill="#000"/><path d="M18 90c0-24 10-36 32-36s32 12 32 36z" fill="#000"/>
+    <path d="M44 56h12l-3 10 5 24H42l5-24z" fill="#F5E552"/>
+</svg>
+{% endmacro %}
+{% macro ciudadano() %}
+<svg viewBox="0 0 100 100" fill="#000" aria-hidden="true">
+    <circle cx="22" cy="18" r="9"/><circle cx="50" cy="18" r="9"/><circle cx="78" cy="18" r="9"/>
+    <path d="M10 46c0-10 6-17 12-17s12 7 12 17zM38 46c0-10 6-17 12-17s12 7 12 17zM66 46c0-10 6-17 12-17s12 7 12 17z"/>
+    <circle cx="14" cy="62" r="9"/><circle cx="38" cy="62" r="9"/><circle cx="62" cy="62" r="9"/><circle cx="86" cy="62" r="9"/>
+    <path d="M3 92c0-14 5-21 11-21s11 7 11 21zM27 92c0-14 5-21 11-21s11 7 11 21zM51 92c0-14 5-21 11-21s11 7 11 21zM75 92c0-14 5-21 11-21s11 7 11 21z"/>
+</svg>
+{% endmacro %}

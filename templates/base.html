@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIIMU{% block titulo %}{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body data-rol="{{ sesion.rol or '' }}" class="{% block clase %}{% endblock %}">
+    <header class="encabezado">
+        <div class="lado" style="gap:10px; align-items:center;">
+            <img class="logo" src="{{ url_for('static', filename='img/logo.png') }}" alt="Escudo de la Alcaldía de El Progreso" onerror="this.style.display='none'">
+            {% block volver %}{% endblock %}
+        </div>
+        <div class="titulo">
+            <h1>SIIMU</h1>
+            <p>{% block subtitulo %}{% endblock %}</p>
+        </div>
+        <div class="lado">
+            {% if sesion.rol %}<a class="btn-volver" href="{{ url_for('salir') }}">Cerrar sesión</a>{% endif %}
+        </div>
+    </header>
+    <main>
+    {% with mensajes = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in mensajes %}<div class="aviso aviso-{{ cat }}" role="status">{{ msg }}</div>{% endfor %}
+    {% endwith %}
+    {% block contenido %}{% endblock %}
+    </main>
+</body>
+</html>

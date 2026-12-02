@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block subtitulo %}{{ titulo }}{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ volver }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina formulario">
+    <h2>{{ titulo }}</h2>
+    <div class="resumen">{{ resumen }}</div>
+    <p class="nota">No se borra del sistema: queda en el historial con el motivo, su nombre y la fecha.</p>
+    <form method="post">
+        <label for="motivo">Motivo de la eliminación</label>
+        <textarea id="motivo" name="motivo" placeholder="Ej. Coordenadas erróneas, el punto cae fuera del municipio" required></textarea>
+        <button class="btn btn-rojo" type="submit">Eliminar y guardar en historial</button>
+    </form>
+</section>
+{% endblock %}

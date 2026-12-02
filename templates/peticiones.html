@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block subtitulo %}Peticiones ciudadanas{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('panel') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina" style="max-width:1150px">
+    <h2>{{ 'Registro de visitas asignadas' if registros else 'Visitas sin asignar' }}</h2>
+    <div class="filtros">
+        <label>Buscar petición<input id="buscar" type="search" placeholder="Zona, teléfono, detalles…"></label>
+        {% if registros %}<a class="btn btn-gris" href="{{ url_for('peticiones') }}">Ver sin asignar</a>
+        {% else %}<a class="btn btn-gris" href="{{ url_for('peticiones', modo='registros') }}">📋 Registros de asignadas</a>{% endif %}
+    </div>
+    <div class="tabla-caja tabla-color"><table id="tabla">
+        <thead><tr><th>ID visita</th><th>Prioridad</th><th>Zona</th><th>Fecha</th><th>Tel. referencia</th><th>Detalles</th><th>Coordenadas</th>
+            <th>{{ 'Inspector' if registros else 'Acciones' }}</th></tr></thead>
+        <tbody>
+        {% for p in lista %}
+            <tr><td>{{ p.id }}</td><td>{{ p.prioridad }}</td><td>{{ p.zona }}</td><td>{{ p.fecha|fcorta }}</td><td>{{ p.telefono }}</td>
+                <td>{{ p.detalles }}{% if p.nombre %}<br><small>Llamó: {{ p.nombre }}</small>{% endif %}</td>
+                <td>{{ '%.4f'|format(p.lat) }}, {{ '%.4f'|format(p.lng) }}</td>
+                <td>{% if registros %}{{ inspector(p.inspector_id).nombre }} ({{ p.ruta }})
+                    {% else %}<a class="icono-btn" href="{{ url_for('peticion_asignar', pid=p.id) }}" title="Asignar a un inspector" aria-label="Asignar ticket {{ p.id }}">📋</a>
+                    <a class="icono-btn" href="{{ url_for('peticion_eliminar', pid=p.id) }}" title="Eliminar ticket" aria-label="Eliminar ticket {{ p.id }}">🗑</a>{% endif %}</td></tr>
+        {% else %}
+            <tr><td colspan="8" class="vacio">{{ 'Todavía no hay visitas asignadas.' if registros else 'No hay visitas sin asignar. Use el botón + cuando entre una llamada.' }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+    <p class="nota">Ordenadas por prioridad y zona para facilitar su asignación.</p>
+</section>
+{% if not registros %}<a class="fab" href="{{ url_for('peticion_nueva') }}" aria-label="Crear ticket de una llamada">+</a>{% endif %}
+<script>
+document.getElementById("buscar").addEventListener("input", function () {
+    const q = this.value.toLowerCase();
+    document.querySelectorAll("#tabla tbody tr").forEach((tr) => (tr.hidden = q && !tr.textContent.toLowerCase().includes(q)));
+});
+</script>
+{% endblock %}

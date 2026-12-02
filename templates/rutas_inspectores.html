@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import empleado %}
+{% block subtitulo %}Asignar rutas{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('panel') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina">
+    <h2>Lista de inspectores</h2>
+    <form class="filtros" method="get">
+        <label>Buscar inspector<input name="q" value="{{ q }}" placeholder="Nombre o Id"></label>
+        <button class="btn btn-verde" type="submit">🔍 Buscar</button>
+        {% if q %}<a class="btn btn-gris" href="{{ url_for('rutas') }}">Limpiar</a>{% endif %}
+    </form>
+    <div class="encab-insp"><span></span><span>Id</span><span>Nombre</span><span>Ruta diaria</span><span></span></div>
+    {% for u in lista %}
+    {% set tiene = pendiente(u.id) %}
+    <div class="fila-insp {{ 'si' if tiene else 'no' }}">
+        {{ empleado() }}<span>{{ u.id }}</span><span>{{ u.nombre }}</span><span>{{ 'Sí' if tiene else 'No' }}</span>
+        <a class="btn" href="{{ url_for('rutas_inspector', iid=u.id) }}">Asignar ruta -&gt;</a>
+    </div>
+    {% else %}
+    <p class="vacio">No se encontró ningún inspector con ese dato.</p>
+    {% endfor %}
+    <p class="nota">Verde: ya tiene rutas pendientes. Rojo: está libre y se le puede mandar a trabajar.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block titulo %} - Nueva incidencia{% endblock %}
+{% block subtitulo %}Nueva incidencia{% endblock %}
+{% block head %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina formulario">
+    <h2>Reportar una incidencia</h2>
+    <form method="post" enctype="multipart/form-data">
+        <label for="tipo">Tipo de problema</label>
+        <select id="tipo" name="tipo" required>
+            <option value="">Elija el tipo de problema</option>
+            {% for nombre, d in departamentos.items() %}<optgroup label="{{ nombre }}">
+                {% for t in d.problemas %}<option>{{ t }}</option>{% endfor %}</optgroup>{% endfor %}
+        </select>
+        <p class="nota" id="depto-nota" style="margin:6px 0 0">El departamento responsable se asigna según el tipo de problema.</p>
+        <div class="dos-cols">
+            <label>Prioridad
+                <select name="prioridad" required>{% for p in prioridades %}<option>{{ p }}</option>{% endfor %}</select></label>
+            <label>Fecha de inspección<input name="fecha" type="date" value="{{ hoy }}" required></label>
+        </div>
+        <label for="zona">Zona</label>
+        <input id="zona" name="zona" value="{{ pre.get('zona', '') }}" placeholder="Nombre de la colonia o barrio. Ej. Palermo" required>
+        <label>Ubicación <small>(toque el mapa en el punto exacto)</small></label>
+        <div id="mini" class="mini-mapa"></div>
+        <button type="button" class="btn btn-gris" id="mi-ubicacion" style="width:auto;margin-top:10px">📍 Usar mi ubicación actual</button>
+        <div class="dos-cols">
+            <label>Latitud<input id="lat" name="lat" value="{{ pre.get('lat', '') }}" required></label>
+            <label>Longitud<input id="lng" name="lng" value="{{ pre.get('lng', '') }}" required></label>
+        </div>
+        <label for="detalles">Detalles</label>
+        <textarea id="detalles" name="detalles" placeholder="Ej. En medio de la calle, frente a la pulpería" required></textarea>
+        <label for="foto">Foto (recomendada)</label>
+        <input id="foto" name="foto" type="file" accept="image/*" data-preview="vista">
+        <img id="vista" class="vista-previa" alt="Vista previa de la foto">
+        <button class="btn" type="submit">Guardar incidencia</button>
+    </form>
+</section>
+{% include "_leaflet.html" %}
+<script src="{{ url_for('static', filename='js/foto_preview.js') }}"></script>
+<script>
+document.getElementById("mi-ubicacion").addEventListener("click", function () {
+    if (!navigator.geolocation) { alert("Este dispositivo no permite obtener la ubicación."); return; }
+    navigator.geolocation.getCurrentPosition((p) => {
+        document.getElementById("lat").value = p.coords.latitude.toFixed(6);
+        document.getElementById("lng").value = p.coords.longitude.toFixed(6);
+        document.getElementById("lat").dispatchEvent(new Event("change"));
+    }, () => alert("No se pudo obtener la ubicación. Toque el mapa para marcar el punto."));
+});
+</script>
+{% endblock %}

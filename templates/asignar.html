@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block subtitulo %}{{ titulo }}{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ volver }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina formulario">
+    <h2>{{ titulo }}</h2>
+    <div class="resumen">{{ resumen }}</div>
+    <form method="post">
+        <label for="inspector">Inspector</label>
+        <select id="inspector" name="inspector" required>
+            <option value="">Elija un inspector</option>
+            {% for u in inspectores %}<option value="{{ u.id }}">{{ u.nombre }}</option>{% endfor %}
+        </select>
+        <label for="fecha">Fecha de la visita</label>
+        <input id="fecha" name="fecha" type="date" value="{{ hoy }}" required>
+        <label for="notas">Notas para el inspector (opcional)</label>
+        <textarea id="notas" name="notas"></textarea>
+        <button class="btn" type="submit">{{ boton }}</button>
+    </form>
+</section>
+{% endblock %}

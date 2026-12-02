@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block subtitulo %}Registrar visita{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('inspector_rutas') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina formulario">
+    <h2>{{ r.tipo }} {{ r.id }} · {{ r.zona }}</h2>
+    <div class="resumen">Fecha: {{ r.fecha|fcorta }}<br>{{ r.notas or 'Sin indicaciones adicionales.' }}</div>
+    <form method="post" enctype="multipart/form-data">
+        <label for="resultado">¿Qué encontró? (evidencia de la visita)</label>
+        <textarea id="resultado" name="resultado" required></textarea>
+        {% if es_auditoria %}
+        <label>¿El trabajo del departamento quedó completo?</label>
+        <div class="radios">
+            <label><input type="radio" name="completo" value="si" required> Sí, queda terminado</label>
+            <label><input type="radio" name="completo" value="no"> No, falta trabajo</label>
+        </div>
+        {% endif %}
+        <label for="foto">Foto de evidencia (opcional)</label>
+        <input id="foto" name="foto" type="file" accept="image/*" data-preview="vista">
+        <img id="vista" class="vista-previa" alt="Vista previa de la foto">
+        <button class="btn" type="submit">Guardar visita</button>
+    </form>
+</section>
+<script src="{{ url_for('static', filename='js/foto_preview.js') }}"></script>
+{% endblock %}

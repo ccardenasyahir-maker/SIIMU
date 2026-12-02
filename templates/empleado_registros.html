@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block subtitulo %}Mis registros · {{ sesion.depto }}{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina">
+    <h2>Actividades asignadas</h2>
+    <div class="tabla-caja tabla-color"><table>
+        <thead><tr><th>ID</th><th>Incidencia</th><th>Personal</th><th>Fecha</th><th>Instrucciones</th></tr></thead>
+        <tbody>
+        {% for a in actividades %}
+            <tr><td>{{ a.id }}</td><td><a href="{{ url_for('empleado_incidencia', iid=a.incidencia) }}">{{ a.incidencia }} · {{ obtener(a.incidencia).tipo }}</a></td>
+                <td>{{ a.personal }}</td><td>{{ a.fecha|fcorta }}</td><td>{{ a.instrucciones }}</td></tr>
+        {% else %}<tr><td colspan="5" class="vacio">Todavía no hay actividades asignadas.</td></tr>{% endfor %}
+        </tbody>
+    </table></div>
+    <h2 style="margin-top:26px">Contrarreportes enviados</h2>
+    <div class="tabla-caja"><table>
+        <thead class="tabla-verde"><tr><th>Incidencia</th><th>Fecha</th><th>Autor</th><th>Contenido</th></tr></thead>
+        <tbody>
+        {% for x in contras %}
+            <tr><td><a href="{{ url_for('empleado_incidencia', iid=x.incidencia) }}">{{ x.incidencia }}</a></td><td>{{ x.fecha|fcorta }}</td><td>{{ x.autor }}</td>
+                <td style="white-space:pre-line">{{ x.texto }}</td></tr>
+        {% else %}<tr><td colspan="4" class="vacio">Todavía no ha enviado contrarreportes.</td></tr>{% endfor %}
+        </tbody>
+    </table></div>
+</section>
+{% endblock %}

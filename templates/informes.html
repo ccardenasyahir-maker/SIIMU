@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block subtitulo %}Informes de la incidencia {{ i.id }}{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('ficha', iid=i.id) }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina">
+    <h2>{{ i.tipo }} - {{ i.zona }}</h2>
+    {% for x in informes %}
+    <article class="informe">
+        <b>{{ x.tipo }}</b> <small>por {{ x.autor }} el {{ x.fecha|fcorta }}</small>
+        <p style="margin:6px 0 0; white-space:pre-line">{{ x.texto }}</p>
+        {% if x.foto %}<img src="{{ url_for('static', filename='uploads/' ~ x.foto) }}" alt="Foto del informe" style="max-width:260px;border-radius:10px;margin-top:8px">{% endif %}
+    </article>
+    {% else %}
+    <p class="vacio">Esta incidencia todavía no tiene informes.</p>
+    {% endfor %}
+</section>
+{% endblock %}

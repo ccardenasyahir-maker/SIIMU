@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import admin, inspector, empleado, ciudadano %}
+{% block clase %}pagina-inicio{% endblock %}
+{% block subtitulo %}Seleccione cómo desea ingresar{% endblock %}
+{% block contenido %}
+<div class="rejilla">
+    <a class="tarjeta t-naranja" href="{{ url_for('login', rol='admin') }}">
+        <h2>Administrador</h2>{{ admin() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
+    </a>
+    <a class="tarjeta t-verde" href="{{ url_for('login', rol='inspector') }}">
+        <h2>Inspector</h2>{{ inspector() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
+    </a>
+    <a class="tarjeta t-amarillo" href="{{ url_for('login', rol='empleado') }}">
+        <h2>Empleados</h2>{{ empleado() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
+    </a>
+    <a class="tarjeta t-rojo" href="{{ url_for('login', rol='ciudadano') }}">
+        <h2>Ciudadanos</h2>{{ ciudadano() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
+    </a>
+</div>
+{% endblock %}

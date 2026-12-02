@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block subtitulo %}Historial de eliminados{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('dashboards') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina">
+    <h2>Incidencias y tickets eliminados</h2>
+    <div class="tabla-caja"><table>
+        <thead><tr><th>Tipo</th><th>ID</th><th>Descripción</th><th>Motivo</th><th>Eliminó</th><th>Fecha</th></tr></thead>
+        <tbody>
+        {% for r in registros %}
+            <tr><td>{{ r.tipo }}</td><td>{{ r.id }}</td><td>{{ r.resumen }}</td><td>{{ r.motivo }}</td><td>{{ r.quien }}</td><td>{{ r.fecha|fcorta }}</td></tr>
+        {% else %}
+            <tr><td colspan="6" class="vacio">Todavía no se ha eliminado nada.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+</section>
+{% endblock %}

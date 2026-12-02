@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block titulo %} - Reporte {{ i.id }}{% endblock %}
+{% block subtitulo %}Reporte de incidencia{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<div class="pagina">
+{% if i.por_auditar %}<div class="aviso aviso-ok" style="margin-left:0">Esta incidencia tiene un contrarreporte sin auditar. <a href="{{ url_for('auditar', iid=i.id) }}">Asignar auditoría</a></div>{% endif %}
+<div class="reporte">
+    <div class="pin-grande">
+        <svg viewBox="0 0 30 40" aria-hidden="true"><path d="M15 2C8 2 3 7.5 3 14c0 9 12 24 12 24s12-15 12-24C27 7.5 22 2 15 2z" fill="#fff" stroke="{{ color }}" stroke-width="3"/><circle cx="15" cy="14" r="5" fill="none" stroke="{{ color }}" stroke-width="3"/></svg>
+        <div>{{ i.depto }}</div>
+    </div>
+    <form method="post" class="tarjeta-reporte" style="--c: {{ color }}" id="form-ficha">
+        <div>
+            <div class="campo"><span>ID Actividad</span><b>{{ i.id }}</b></div>
+            <div class="campo"><span>Estado</span><b>{{ i.estado }}</b></div>
+            <div class="campo"><span>Inspector</span><b>{{ i.inspector }}</b></div>
+            <fieldset id="campos" disabled>
+                <label class="campo"><span>Prioridad</span>
+                    <select name="prioridad">{% for p in prioridades %}<option {{ 'selected' if p == i.prioridad }}>{{ p }}</option>{% endfor %}</select></label>
+                <label class="campo"><span>Zona</span><input name="zona" value="{{ i.zona }}" required></label>
+                <label class="campo"><span>Fecha de inspección</span><input name="fecha" type="date" value="{{ i.fecha }}" required></label>
+                <label class="campo"><span>Tipo de problema</span>
+                    <select name="tipo">{% for nombre, d in departamentos.items() %}<optgroup label="{{ nombre }}">
+                        {% for t in d.problemas %}<option {{ 'selected' if t == i.tipo }}>{{ t }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+                <div class="campo"><span>Coordenadas</span>
+                    <span class="dos-cols"><input id="lat" name="lat" value="{{ i.lat }}" aria-label="Latitud"><input id="lng" name="lng" value="{{ i.lng }}" aria-label="Longitud"></span></div>
+                <label class="campo"><span>Detalles</span><input name="detalles" value="{{ i.detalles }}"></label>
+            </fieldset>
+            <div class="acciones">
+                <button type="button" class="btn btn-gris" id="editar">✎ Editar</button>
+                <button class="btn btn-verde" id="guardar" hidden>Guardar cambios</button>
+                <a class="btn btn-gris" id="cancelar" href="{{ url_for('ficha', iid=i.id) }}" hidden>Cancelar</a>
+            </div>
+        </div>
+        <div class="foto">{% if i.foto %}<img src="{{ url_for('static', filename='uploads/' ~ i.foto) }}" alt="Foto de la incidencia">{% else %}<span>Foto:<br>sin foto cargada</span>{% endif %}</div>
+    </form>
+</div>
+<div class="acciones">
+    <a class="btn" href="{{ url_for('auditar', iid=i.id) }}">Auditar</a>
+    <a class="btn" href="{{ url_for('informes', iid=i.id) }}">Evaluar</a>
+    <a class="btn btn-rojo" href="{{ url_for('eliminar_incidencia', iid=i.id) }}">Eliminar</a>
+</div>
+</div>
+<script>
+document.getElementById("editar").addEventListener("click", function () {
+    document.getElementById("campos").disabled = false;
+    this.hidden = true;
+    document.getElementById("guardar").hidden = false;
+    document.getElementById("cancelar").hidden = false;
+});
+</script>
+{% endblock %}

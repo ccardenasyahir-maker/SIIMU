@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import admin, inspector, empleado, ciudadano %}
+{% block subtitulo %}Administrador{% endblock %}
+{% block contenido %}
+<div class="rejilla">
+    <a class="tarjeta t-naranja" href="{{ url_for('mapa') }}">
+        <h2>Mapa</h2>{{ admin() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
+    </a>
+    <a class="tarjeta t-verde" href="{{ url_for('rutas') }}">
+        <h2>Asignar rutas</h2>{{ inspector() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
+    </a>
+    <a class="tarjeta t-amarillo" href="{{ url_for('dashboards') }}">
+        <h2>Reportes</h2>{{ empleado() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
+    </a>
+    <a class="tarjeta t-rojo" href="{{ url_for('peticiones') }}">
+        <h2>Peticiones ciudadanas</h2>{{ ciudadano() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
+    </a>
+</div>
+{% endblock %}

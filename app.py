@@ -1,0 +1,533 @@
+"""
+SIIMU - Sistema de Inspeccion de Incidencias y Mantenimiento Urbano
+Para correr:  python app.py   y abrir  http://127.0.0.1:5000
+"""
+
+from functools import wraps
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash, send_from_directory
+
+import os
+from uuid import uuid4
+
+import datos
+
+app = Flask(__name__)
+app.secret_key = "cambiar-esto-en-produccion"  # necesario para la sesion
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # fotos de hasta 16 MB
+EXTENSIONES_FOTO = {".jpg", ".jpeg", ".png", ".webp"}
+
+ROLES = {
+    "admin": "Administrador",
+    "inspector": "Inspector",
+    "empleado": "Empleado",
+    "ciudadano": "Ciudadano",
+}
+
+
+# ---------------------------------------------------------------------------
+# Utilidades
+# ---------------------------------------------------------------------------
+def rol_requerido(*roles):
+    """Protege una pantalla: solo entran los roles indicados."""
+    def decorador(f):
+        @wraps(f)
+        def envoltura(*args, **kwargs):
+            if session.get("rol") not in roles:
+                return redirect(url_for("inicio"))
+            return f(*args, **kwargs)
+        return envoltura
+    return decorador
+
+
+@app.context_processor
+def variables_globales():
+    return {"sesion": session, "ROLES": ROLES}
+
+
+app.add_template_filter(datos.fcorta, "fcorta")
+solo_admin = rol_requerido("admin")
+solo_inspector = rol_requerido("inspector")
+solo_empleado = rol_requerido("empleado")
+
+
+def _guardar_foto(archivo):
+    """Guarda la foto en static/uploads. Devuelve (nombre_archivo, error)."""
+    if not archivo or not archivo.filename:
+        return None, None
+    ext = os.path.splitext(archivo.filename)[1].lower()
+    if ext not in EXTENSIONES_FOTO:
+        return None, "La foto debe ser JPG, PNG o WEBP."
+    nombre = uuid4().hex + ext
+    archivo.save(os.path.join(app.static_folder, "uploads", nombre))
+    return nombre, None
+
+
+@app.errorhandler(413)
+def foto_muy_pesada(_):
+    return "La foto pesa más de 16 MB. Reduzca el tamaño e intente de nuevo.", 413
+
+
+def _coordenadas(form):
+    """Lee latitud y longitud del formulario; devuelve (lat, lng) o None."""
+    try:
+        return float(form["lat"]), float(form["lng"])
+    except (KeyError, ValueError):
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Inicio y login
+# ---------------------------------------------------------------------------
+@app.route("/")
+def inicio():
+    return render_template("inicio.html")
+
+
+@app.route("/login/<rol>", methods=["GET", "POST"])
+def login(rol):
+    if rol not in ROLES:
+        abort(404)
+
+    error = None
+    if request.method == "POST":
+        if rol == "ciudadano":
+            nombre = request.form.get("nombre", "").strip()
+            identidad = request.form.get("identidad", "").strip()
+            if len(nombre) < 3:
+                error = "Escriba su nombre completo."
+            elif not datos.identidad_valida(identidad):
+                error = "El número de identidad debe tener 13 dígitos. Ejemplo: 0801-1990-12345."
+            else:
+                # La identidad NO se guarda: solo se usa para validar el acceso.
+                session.clear()
+                session.update(rol="ciudadano", nombre=nombre, depto=None)
+                return redirect(url_for("panel"))
+        else:
+            usuario = datos.autenticar(
+                request.form.get("usuario", "").strip(),
+                request.form.get("clave", ""),
+                rol,
+            )
+            if usuario:
+                session.clear()
+                session.update(rol=rol, nombre=usuario["nombre"], depto=usuario["depto"], uid=usuario.get("id"))
+                return redirect(url_for("panel"))
+            error = "Usuario o contraseña incorrectos."
+
+    return render_template("login.html", rol=rol, error=error)
+
+
+@app.route("/salir")
+def salir():
+    session.clear()
+    return redirect(url_for("inicio"))
+
+
+# ---------------------------------------------------------------------------
+# Panel principal por rol
+# ---------------------------------------------------------------------------
+@app.route("/panel")
+@rol_requerido("admin", "inspector", "empleado", "ciudadano")
+def panel():
+    if session["rol"] == "admin":
+        return render_template("menu_admin.html")
+    # Los demas roles entran directo a su mapa
+    return redirect(url_for("mapa"))
+
+
+@app.route("/mapa")
+@rol_requerido("admin", "inspector", "empleado", "ciudadano")
+def mapa():
+    volver = url_for("panel") if session["rol"] == "admin" else None
+    return render_template("mapa.html", volver=volver, departamentos=datos.DEPARTAMENTOS,
+                           contacto=datos.CONTACTO_ALCALDIA, inspectores=datos.inspectores(),
+                           estados=datos.ESTADOS)
+
+
+# ---------------------------------------------------------------------------
+# API de incidencias (el mapa las pide por aqui)
+# ---------------------------------------------------------------------------
+@app.route("/api/incidencias")
+@rol_requerido("admin", "inspector", "empleado", "ciudadano")
+def api_incidencias():
+    rol = session["rol"]
+    lista = datos.listar_incidencias(session["depto"] if rol == "empleado" else None)
+
+    resultado = []
+    for i in lista:
+        item = {
+            "id": i["id"], "depto": i["depto"], "tipo": i["tipo"], "zona": i["zona"],
+            "fecha": datos.fcorta(i["fecha"]), "fecha_iso": i["fecha"], "estado": i["estado"], "detalles": i["detalles"],
+            "lat": i["lat"], "lng": i["lng"],
+            "color": datos.DEPARTAMENTOS[i["depto"]]["color"],
+            "foto": url_for("static", filename="uploads/" + i["foto"]) if i["foto"] else None,
+        }
+        if rol == "admin":
+            item["por_auditar"] = i["por_auditar"]
+        if rol != "ciudadano":  # el ciudadano ve solo lo que le interesa
+            item["prioridad"] = i["prioridad"]
+            item["inspector"] = i["inspector"]
+        resultado.append(item)
+    return jsonify(resultado)
+
+
+# ===========================================================================
+# ADMINISTRADOR
+# ===========================================================================
+# --- Ficha de incidencia ---------------------------------------------------
+def _incidencia_o_404(iid):
+    inc = datos.obtener_incidencia(iid)
+    if not inc:
+        abort(404)
+    return inc
+
+
+@app.route("/incidencia/<iid>", methods=["GET", "POST"])
+@solo_admin
+def ficha(iid):
+    inc = _incidencia_o_404(iid)
+    if request.method == "POST":
+        coords = _coordenadas(request.form)
+        if not coords:
+            flash("Las coordenadas no son válidas. Toque el mapa o escriba números.", "error")
+        else:
+            datos.actualizar_incidencia(iid, {
+                "prioridad": request.form.get("prioridad", inc["prioridad"]),
+                "tipo": request.form.get("tipo", inc["tipo"]),
+                "zona": request.form.get("zona", "").strip() or inc["zona"],
+                "fecha": request.form.get("fecha") or inc["fecha"],
+                "detalles": request.form.get("detalles", "").strip(),
+                "lat": coords[0], "lng": coords[1],
+            })
+            flash("Cambios guardados.", "ok")
+        return redirect(url_for("ficha", iid=iid))
+    return render_template("ficha.html", i=datos.obtener_incidencia(iid), color=datos.color_depto(inc["depto"]),
+                           departamentos=datos.DEPARTAMENTOS, prioridades=datos.PRIORIDADES)
+
+
+@app.route("/incidencia/<iid>/auditar", methods=["GET", "POST"])
+@solo_admin
+def auditar(iid):
+    inc = _incidencia_o_404(iid)
+    if request.method == "POST":
+        insp = datos.obtener_inspector(int(request.form.get("inspector", 0) or 0))
+        if not insp or not request.form.get("fecha"):
+            flash("Elija un inspector y una fecha.", "error")
+        else:
+            datos.crear_ruta({"inspector_id": insp["id"], "tipo": "Auditoría", "incidencia": iid,
+                              "zona": inc["zona"], "fecha": request.form["fecha"],
+                              "lat": inc["lat"], "lng": inc["lng"], "notas": request.form.get("notas", "").strip()})
+            flash(f"Auditoría asignada a {insp['nombre']}.", "ok")
+            return redirect(url_for("ficha", iid=iid))
+    return render_template("asignar.html", titulo="Auditar incidencia", inspectores=datos.inspectores(),
+                           resumen=f'{inc["tipo"]} - {inc["zona"]} (incidencia {iid})',
+                           volver=url_for("ficha", iid=iid), boton="Asignar auditoría", hoy=datos.hoy())
+
+
+@app.route("/incidencia/<iid>/informes")
+@solo_admin
+def informes(iid):
+    inc = _incidencia_o_404(iid)
+    return render_template("informes.html", i=inc, informes=datos.informes_de(iid))
+
+
+@app.route("/incidencia/<iid>/eliminar", methods=["GET", "POST"])
+@solo_admin
+def eliminar_incidencia(iid):
+    inc = _incidencia_o_404(iid)
+    if request.method == "POST":
+        motivo = request.form.get("motivo", "").strip()
+        if len(motivo) < 5:
+            flash("Escriba el motivo de la eliminación (mínimo 5 letras).", "error")
+        else:
+            datos.eliminar_incidencia(iid, motivo, session["nombre"])
+            flash("Incidencia eliminada. Quedó guardada en el historial.", "ok")
+            return redirect(url_for("mapa"))
+    return render_template("motivo.html", titulo="Eliminar incidencia", volver=url_for("ficha", iid=iid),
+                           resumen=f'{inc["tipo"]} - {inc["zona"]} (incidencia {iid})')
+
+
+@app.route("/historial")
+@solo_admin
+def historial():
+    return render_template("historial.html", registros=reversed(datos.HISTORIAL))
+
+
+# --- Asignar rutas ---------------------------------------------------------
+@app.route("/rutas")
+@solo_admin
+def rutas():
+    q = request.args.get("q", "").strip().lower()
+    lista = [u for u in datos.inspectores() if q in u["nombre"].lower() or q == str(u["id"])]
+    return render_template("rutas_inspectores.html", lista=lista, q=request.args.get("q", ""),
+                           pendiente=datos.tiene_ruta_pendiente)
+
+
+@app.route("/rutas/<int:iid>")
+@app.route("/rutas/<int:iid>/<modo>")
+@solo_admin
+def rutas_inspector(iid, modo="activas"):
+    insp = datos.obtener_inspector(iid) or abort(404)
+    terminadas = modo == "registros"
+    lista = datos.listar_rutas(iid, "Terminada" if terminadas else "Pendiente")
+    return render_template("rutas_inspector.html", insp=insp, lista=lista, terminadas=terminadas)
+
+
+def _ruta_form(insp, ruta=None):
+    """Crea (ruta=None) o edita una ruta. Comparten el mismo formulario."""
+    if request.method == "POST":
+        coords = _coordenadas(request.form)
+        zona, fecha = request.form.get("zona", "").strip(), request.form.get("fecha")
+        if not (coords and zona and fecha):
+            flash("Complete zona, fecha y toque el mapa para marcar el punto.", "error")
+        else:
+            campos = {"tipo": request.form.get("tipo", "Visita"), "zona": zona, "fecha": fecha,
+                      "lat": coords[0], "lng": coords[1], "notas": request.form.get("notas", "").strip()}
+            if ruta:
+                datos.actualizar_ruta(ruta["id"], campos)
+                flash("Ruta actualizada.", "ok")
+            else:
+                datos.crear_ruta({"inspector_id": insp["id"], **campos})
+                flash("Ruta asignada.", "ok")
+            return redirect(url_for("rutas_inspector", iid=insp["id"]))
+    return render_template("ruta_form.html", insp=insp, ruta=ruta, hoy=datos.hoy())
+
+
+@app.route("/rutas/<int:iid>/nueva", methods=["GET", "POST"])
+@solo_admin
+def ruta_nueva(iid):
+    return _ruta_form(datos.obtener_inspector(iid) or abort(404))
+
+
+@app.route("/rutas/editar/<rid>", methods=["GET", "POST"])
+@solo_admin
+def ruta_editar(rid):
+    ruta = datos.obtener_ruta(rid) or abort(404)
+    return _ruta_form(datos.obtener_inspector(ruta["inspector_id"]), ruta)
+
+
+# --- Peticiones ciudadanas -------------------------------------------------
+@app.route("/peticiones")
+@app.route("/peticiones/<modo>")
+@solo_admin
+def peticiones(modo="sin-asignar"):
+    if modo not in ("sin-asignar", "registros"):
+        abort(404)
+    registros = modo == "registros"
+    return render_template("peticiones.html", lista=datos.listar_peticiones(asignadas=registros),
+                           registros=registros, inspector=datos.obtener_inspector)
+
+
+@app.route("/peticiones/nueva", methods=["GET", "POST"])
+@solo_admin
+def peticion_nueva():
+    if request.method == "POST":
+        f = request.form
+        coords = _coordenadas(f)
+        telefono, zona, detalles = f.get("telefono", "").strip(), f.get("zona", "").strip(), f.get("detalles", "").strip()
+        if not (coords and telefono and zona and detalles and f.get("prioridad") in datos.PRIORIDADES):
+            flash("Complete teléfono, zona, prioridad y detalles, y toque el mapa para marcar el punto.", "error")
+        else:
+            datos.crear_peticion({"nombre": f.get("nombre", "").strip(), "telefono": telefono, "zona": zona,
+                                  "prioridad": f["prioridad"], "detalles": detalles,
+                                  "lat": coords[0], "lng": coords[1]})
+            flash("Ticket creado. Ya aparece en las visitas sin asignar.", "ok")
+            return redirect(url_for("peticiones"))
+    return render_template("peticion_form.html", prioridades=datos.PRIORIDADES)
+
+
+@app.route("/peticiones/<pid>/asignar", methods=["GET", "POST"])
+@solo_admin
+def peticion_asignar(pid):
+    p = datos.obtener_peticion(pid) or abort(404)
+    if request.method == "POST":
+        insp = datos.obtener_inspector(int(request.form.get("inspector", 0) or 0))
+        if not insp or not request.form.get("fecha"):
+            flash("Elija un inspector y una fecha.", "error")
+        else:
+            datos.asignar_peticion(pid, insp["id"], request.form["fecha"], request.form.get("notas", "").strip())
+            flash(f"Ticket {pid} asignado a {insp['nombre']}.", "ok")
+            return redirect(url_for("peticiones"))
+    return render_template("asignar.html", titulo="Asignar ticket", inspectores=datos.inspectores(),
+                           resumen=f'{p["detalles"]} - {p["zona"]} (ticket {pid})',
+                           volver=url_for("peticiones"), boton="Asignar ticket", hoy=datos.hoy())
+
+
+@app.route("/peticiones/<pid>/eliminar", methods=["GET", "POST"])
+@solo_admin
+def peticion_eliminar(pid):
+    p = datos.obtener_peticion(pid) or abort(404)
+    if request.method == "POST":
+        motivo = request.form.get("motivo", "").strip()
+        if len(motivo) < 5:
+            flash("Escriba el motivo de la eliminación (mínimo 5 letras).", "error")
+        else:
+            datos.eliminar_peticion(pid, motivo, session["nombre"])
+            flash("Ticket eliminado. Quedó guardado en el historial.", "ok")
+            return redirect(url_for("peticiones"))
+    return render_template("motivo.html", titulo="Eliminar ticket", volver=url_for("peticiones"),
+                           resumen=f'{p["detalles"]} - {p["zona"]} (ticket {pid})')
+
+
+# --- Reportes (apartado "Dashboards" del admin) -----------------------------
+# Cada reporte es una pagina HTML independiente que vive en la carpeta /reportes.
+# Hoy usan datos de ejemplo propios; con la base de datos se reemplaza su arreglo DATOS.
+REPORTES = [
+    {"n": 1, "archivo": "reporte1_bitacora_inspeccion.html", "titulo": "Bitácora de inspección de campo",
+     "texto": "Detalle de cada incidencia registrada por los inspectores, con ubicación y evidencia.",
+     "resp": "Inspectores de Campo", "frecuencia": "Por cada inspección"},
+    {"n": 2, "archivo": "reporte2_orden_trabajo.html", "titulo": "Orden de trabajo y cuadrilla",
+     "texto": "Actividades, recursos y personal asignados para atender una incidencia.",
+     "resp": "Obras Públicas / Aseo Urbano", "frecuencia": "Por cada incidencia asignada"},
+    {"n": 3, "archivo": "reporte3_contrainspeccion.html", "titulo": "Contra-inspección y auditoría",
+     "texto": "Verificación del cumplimiento y la calidad de los trabajos realizados.",
+     "resp": "Auditoría Interna", "frecuencia": "Semanal"},
+    {"n": 4, "archivo": "reporte4_denuncias.html", "titulo": "Peticiones y denuncias ciudadanas",
+     "texto": "Quejas y solicitudes de los ciudadanos, con su seguimiento.",
+     "resp": "Atención al Ciudadano", "frecuencia": "Diaria"},
+    {"n": 5, "archivo": "reporte5_resumen_ejecutivo.html", "titulo": "Resumen ejecutivo por departamento",
+     "texto": "Distribución de las incidencias por departamento y estado.",
+     "resp": "Alcaldía / Gerencia General", "frecuencia": "Semanal o mensual"},
+    {"n": 6, "archivo": "reporte6_tiempos_respuesta.html", "titulo": "Tiempos de respuesta y rendimiento",
+     "texto": "Indicadores de tiempo de atención y rendimiento operativo.",
+     "resp": "Planificación Urbana", "frecuencia": ""},
+    {"n": 7, "archivo": "reporte7_ahorros.html", "titulo": "Ahorros por reducción de reprocesos",
+     "texto": "Reporte consolidado de los ahorros logrados.",
+     "resp": "Administración y Finanzas", "frecuencia": ""},
+    {"n": 8, "archivo": "reporte8_analisis_lluvias.html", "titulo": "Análisis de lluvias y huracanes",
+     "texto": "Daños y respuesta durante la temporada de lluvias y emergencias.",
+     "resp": "Gestión de Riesgos (UMGR)", "frecuencia": "Extraordinario"},
+]
+
+
+@app.route("/dashboards")
+@solo_admin
+def dashboards():
+    return render_template("dashboard.html", reportes=REPORTES)
+
+
+@app.route("/reportes/<int:numero>")
+@solo_admin
+def reporte(numero):
+    r = next((x for x in REPORTES if x["n"] == numero), None) or abort(404)
+    return send_from_directory(os.path.join(app.root_path, "reportes"), r["archivo"])
+
+# ===========================================================================
+# INSPECTOR
+# ===========================================================================
+@app.route("/inspector/nueva", methods=["GET", "POST"])
+@solo_inspector
+def inspector_nueva():
+    if request.method == "POST":
+        f = request.form
+        coords, tipo = _coordenadas(f), f.get("tipo", "")
+        zona, detalles = f.get("zona", "").strip(), f.get("detalles", "").strip()
+        foto, error = _guardar_foto(request.files.get("foto"))
+        if error:
+            flash(error, "error")
+        elif not (coords and datos.tipo_a_depto(tipo) and zona and detalles and f.get("fecha")
+                  and f.get("prioridad") in datos.PRIORIDADES):
+            flash("Complete tipo, prioridad, zona, fecha y detalles, y toque el mapa para marcar el punto.", "error")
+        else:
+            inc = datos.crear_incidencia({"tipo": tipo, "depto": datos.tipo_a_depto(tipo), "prioridad": f["prioridad"],
+                                          "zona": zona, "fecha": f["fecha"], "detalles": detalles, "foto": foto,
+                                          "lat": coords[0], "lng": coords[1]}, session["nombre"])
+            flash(f"Incidencia {inc['id']} reportada. Ya aparece en el mapa.", "ok")
+            return redirect(url_for("mapa"))
+    return render_template("inspector_nueva.html", departamentos=datos.DEPARTAMENTOS, prioridades=datos.PRIORIDADES,
+                           hoy=datos.hoy(), pre=request.args)
+
+
+@app.route("/inspector/rutas")
+@app.route("/inspector/rutas/<modo>")
+@solo_inspector
+def inspector_rutas(modo="pendientes"):
+    if modo not in ("pendientes", "terminadas"):
+        abort(404)
+    lista = datos.listar_rutas(session["uid"], "Terminada" if modo == "terminadas" else "Pendiente")
+    return render_template("inspector_rutas.html", lista=sorted(lista, key=lambda r: r["fecha"]), modo=modo)
+
+
+@app.route("/inspector/ruta/<rid>/visita", methods=["GET", "POST"])
+@solo_inspector
+def inspector_visita(rid):
+    ruta = datos.obtener_ruta(rid)
+    if not ruta or ruta["inspector_id"] != session["uid"] or ruta["estado"] != "Pendiente":
+        abort(404)
+    es_auditoria = ruta["tipo"] == "Auditoría" and ruta["incidencia"]
+    if request.method == "POST":
+        resultado = request.form.get("resultado", "").strip()
+        completo = request.form.get("completo")
+        foto, error = _guardar_foto(request.files.get("foto"))
+        if error:
+            flash(error, "error")
+        elif len(resultado) < 5 or (es_auditoria and completo not in ("si", "no")):
+            flash("Describa el resultado de la visita" + (" e indique si el trabajo quedó completo." if es_auditoria else "."), "error")
+        else:
+            datos.completar_ruta(rid, resultado, session["nombre"], foto, completo == "si")
+            flash("Visita registrada. Gracias.", "ok")
+            return redirect(url_for("inspector_rutas"))
+    return render_template("inspector_visita.html", r=ruta, es_auditoria=es_auditoria)
+
+
+# ===========================================================================
+# EMPLEADO (jefe de departamento)
+# ===========================================================================
+def _inc_de_mi_depto(iid):
+    inc = datos.obtener_incidencia(iid)
+    if not inc or inc["depto"] != session["depto"]:
+        abort(404)
+    return inc
+
+
+@app.route("/empleado/incidencia/<iid>")
+@solo_empleado
+def empleado_incidencia(iid):
+    inc = _inc_de_mi_depto(iid)
+    return render_template("empleado_incidencia.html", i=inc, color=datos.color_depto(inc["depto"]),
+                           informes=datos.informes_de(iid),
+                           actividades=[a for a in datos.ACTIVIDADES if a["incidencia"] == iid])
+
+
+@app.route("/empleado/incidencia/<iid>/<accion>", methods=["GET", "POST"])
+@solo_empleado
+def empleado_formulario(iid, accion):
+    """accion = 'asignar' (enviar personal) o 'contrarreporte' (responder al admin)."""
+    if accion not in ("asignar", "contrarreporte"):
+        abort(404)
+    inc = _inc_de_mi_depto(iid)
+    if request.method == "POST":
+        f = request.form
+        if accion == "asignar":
+            personal, instr = f.get("personal", "").strip(), f.get("instrucciones", "").strip()
+            if inc["estado"] == "Terminado":
+                flash("Esta incidencia ya fue terminada y auditada.", "error")
+            elif not (personal and f.get("fecha") and instr):
+                flash("Indique el personal, la fecha y las instrucciones.", "error")
+            else:
+                datos.crear_actividad(iid, personal, f["fecha"], instr, session["nombre"])
+                flash("Actividad asignada. La incidencia pasó a 'Trabajando'.", "ok")
+                return redirect(url_for("empleado_incidencia", iid=iid))
+        else:
+            acciones, obs = f.get("acciones", "").strip(), f.get("observaciones", "").strip()
+            foto, error = _guardar_foto(request.files.get("foto"))
+            if error:
+                flash(error, "error")
+            elif len(acciones) < 5:
+                flash("Describa las acciones realizadas (mínimo 5 letras).", "error")
+            else:
+                datos.registrar_contrarreporte(iid, session["nombre"], acciones + (f"\nObservaciones: {obs}" if obs else ""), foto)
+                flash("Contrarreporte enviado al administrador.", "ok")
+                return redirect(url_for("empleado_incidencia", iid=iid))
+    return render_template("empleado_formulario.html", i=inc, accion=accion, hoy=datos.hoy())
+
+
+@app.route("/empleado/registros")
+@solo_empleado
+def empleado_registros():
+    return render_template("empleado_registros.html", actividades=datos.actividades_de_depto(session["depto"]),
+                           contras=datos.contrarreportes_de_depto(session["depto"]), obtener=datos.obtener_incidencia)
+
+
+if __name__ == "__main__":
+    app.run(debug=True)

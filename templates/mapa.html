@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block titulo %} - Mapa{% endblock %}
+{% block clase %}pagina-mapa{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+{% endblock %}
+{% block volver %}{% if volver %}<a class="btn-volver" href="{{ volver }}">← Volver</a>{% endif %}{% endblock %}
+{% block contenido %}
+<div class="mapa-caja">
+    <div id="mapa" role="region" aria-label="Mapa de incidencias"></div>
+
+    {% if sesion.rol == 'admin' %}
+    <button type="button" id="abrir-filtros" class="lupa" aria-expanded="false" aria-controls="panel-filtros"
+            aria-label="Buscar incidencias" title="Buscar incidencias">🔍</button>
+    <div id="panel-filtros" class="panel-filtros" hidden>
+        <h2>Buscar incidencias</h2>
+        <span id="conteo"></span>
+        <div class="filtros">
+            <label>Zona<input id="f-zona" type="text" placeholder="Ej. Palermo"></label>
+            <label>Departamento
+                <select id="f-depto"><option value="">Todos</option>
+                {% for nombre in departamentos %}<option>{{ nombre }}</option>{% endfor %}</select></label>
+            <label>Inspector
+                <select id="f-inspector"><option value="">Todos</option>
+                {% for u in inspectores %}<option>{{ u.nombre }}</option>{% endfor %}</select></label>
+            <label>Estado
+                <select id="f-estado"><option value="">Todos</option>
+                {% for e in estados %}<option>{{ e }}</option>{% endfor %}</select></label>
+            <label>Fecha<input id="f-fecha" type="date"></label>
+            <button type="button" id="limpiar" class="btn btn-gris">Limpiar</button>
+        </div>
+    </div>
+    {% elif sesion.rol == 'inspector' %}
+    <a class="fab fab2" href="{{ url_for('inspector_rutas') }}" aria-label="Mis rutas y visitas" title="Mis rutas y visitas">📋</a>
+    <a class="fab" href="{{ url_for('inspector_nueva') }}" aria-label="Reportar una incidencia nueva" title="Agregar pin">+</a>
+    {% elif sesion.rol == 'empleado' %}
+    <a class="fab" href="{{ url_for('empleado_registros') }}" aria-label="Mis registros" title="Mis registros">📋</a>
+    {% elif sesion.rol == 'ciudadano' %}
+    <button type="button" class="fab fab-texto" onclick="document.getElementById('contacto').showModal()"
+            aria-label="Contactar a la alcaldía para solicitar una visita">📞 Contactar</button>
+    {% endif %}
+</div>
+
+{# El jefe de departamento solo ve su departamento: no necesita la leyenda de colores #}
+{% if sesion.rol != 'empleado' %}
+<div class="leyenda" aria-label="Colores por departamento">
+    {% for nombre, d in departamentos.items() %}
+        <span><i style="background: {{ d.color }}"></i>{{ nombre }}</span>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if sesion.rol == 'ciudadano' %}
+<dialog id="contacto" style="border-radius:16px; border:1px solid var(--borde); max-width:380px;">
+    <h2 style="margin-top:0">Solicitar una visita</h2>
+    <p>Llame a las oficinas y un empleado creará su solicitud.</p>
+    <p><b>Teléfono:</b> {{ contacto.telefono }}<br><b>Horario:</b> {{ contacto.horario }}<br><b>Dirección:</b> {{ contacto.direccion }}</p>
+    <form method="dialog"><button class="btn" style="width:100%">Cerrar</button></form>
+</dialog>
+{% endif %}
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('static', filename='js/mapa.js') }}"></script>
+{% endblock %}

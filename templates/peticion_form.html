@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block subtitulo %}Peticiones ciudadanas{% endblock %}
+{% block head %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('peticiones') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina formulario">
+    <h2>Nuevo ticket de visita</h2>
+    <p class="nota">Llene estos datos mientras habla con el ciudadano por teléfono.</p>
+    <form method="post">
+        <label for="nombre">Nombre de quien llama (opcional)</label>
+        <input id="nombre" name="nombre" autocomplete="off">
+        <label for="telefono">Teléfono de referencia</label>
+        <input id="telefono" name="telefono" type="tel" placeholder="9999-9999" required>
+        <div class="dos-cols">
+            <label>Prioridad
+                <select name="prioridad" required>{% for p in prioridades %}<option>{{ p }}</option>{% endfor %}</select></label>
+            <label>Zona<input name="zona" placeholder="Colonia o barrio. Ej. Palermo" required></label>
+        </div>
+        <label for="detalles">Detalles del problema</label>
+        <textarea id="detalles" name="detalles" placeholder="Ej. Bache grande frente a la pulpería" required></textarea>
+        <label>Ubicación <small>(toque el mapa donde ocurre el problema)</small></label>
+        <div id="mini" class="mini-mapa"></div>
+        <div class="dos-cols">
+            <label>Latitud<input id="lat" name="lat" required></label>
+            <label>Longitud<input id="lng" name="lng" required></label>
+        </div>
+        <button class="btn" type="submit">Crear ticket</button>
+    </form>
+</section>
+{% include "_leaflet.html" %}
+{% endblock %}

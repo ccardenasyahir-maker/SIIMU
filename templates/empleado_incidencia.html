@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titulo %} - Incidencia {{ i.id }}{% endblock %}
+{% block subtitulo %}{{ i.depto }}{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina">
+    <div class="tarjeta-reporte" style="--c: {{ color }}; margin-bottom:18px">
+        <div>
+            <div class="campo"><span>ID Actividad</span><b>{{ i.id }}</b></div>
+            <div class="campo"><span>Estado</span><b>{{ i.estado }}</b></div>
+            <div class="campo"><span>Prioridad</span><b>{{ i.prioridad }}</b></div>
+            <div class="campo"><span>Zona</span><b>{{ i.zona }}</b></div>
+            <div class="campo"><span>Fecha de inspección</span><b>{{ i.fecha|fcorta }}</b></div>
+            <div class="campo"><span>Tipo de problema</span><b>{{ i.tipo }}</b></div>
+            <div class="campo"><span>Coordenadas</span><b>{{ '%.4f'|format(i.lat) }}, {{ '%.4f'|format(i.lng) }}</b></div>
+            <div class="campo"><span>Detalles</span><b>{{ i.detalles }}</b></div>
+            <div class="campo"><span>Inspector</span><b>{{ i.inspector }}</b></div>
+        </div>
+        <div class="foto">{% if i.foto %}<img src="{{ url_for('static', filename='uploads/' ~ i.foto) }}" alt="Foto de la incidencia">{% else %}<span>Foto:<br>sin foto cargada</span>{% endif %}</div>
+    </div>
+
+    <div class="acciones" style="margin-top:0">
+        <a class="btn" href="{{ url_for('empleado_formulario', iid=i.id, accion='asignar') }}">Asignar personal</a>
+        <a class="btn" href="{{ url_for('empleado_formulario', iid=i.id, accion='contrarreporte') }}">Enviar contrarreporte</a>
+    </div>
+
+    <div class="bloque">
+        <h3>Actividades asignadas</h3>
+        {% for a in actividades %}
+        <p style="margin:6px 0"><b>{{ a.id }}</b> · {{ a.personal }} · {{ a.fecha|fcorta }}<br><small>{{ a.instrucciones }}</small></p>
+        {% else %}<p class="vacio" style="padding:8px">Todavía no ha enviado personal a esta incidencia.</p>{% endfor %}
+    </div>
+    <div class="bloque">
+        <h3>Informes</h3>
+        {% for x in informes %}
+        <article class="informe"><b>{{ x.tipo }}</b> <small>por {{ x.autor }} el {{ x.fecha|fcorta }}</small>
+            <p style="margin:6px 0 0; white-space:pre-line">{{ x.texto }}</p></article>
+        {% else %}<p class="vacio" style="padding:8px">Sin informes todavía.</p>{% endfor %}
+    </div>
+</section>
+{% endblock %}

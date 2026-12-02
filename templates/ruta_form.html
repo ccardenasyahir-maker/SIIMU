@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block subtitulo %}Asignar rutas{% endblock %}
+{% block head %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('rutas_inspector', iid=insp.id) }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="pagina formulario">
+    <h2>{{ 'Editar ruta ' ~ ruta.id if ruta else 'Nueva ruta' }} - {{ insp.nombre }}</h2>
+    <form method="post">
+        <label for="tipo">Tipo de actividad</label>
+        <select id="tipo" name="tipo">
+            {% for t in ['Visita', 'Auditoría'] %}<option {{ 'selected' if ruta and ruta.tipo == t }}>{{ t }}</option>{% endfor %}
+        </select>
+        <label for="zona">Zona</label>
+        <input id="zona" name="zona" value="{{ ruta.zona if ruta }}" placeholder="Nombre de la colonia o barrio. Ej. Palermo" required>
+        <label for="fecha">Fecha</label>
+        <input id="fecha" name="fecha" type="date" value="{{ ruta.fecha if ruta else hoy }}" required>
+        <label>Punto de la visita <small>(toque el mapa)</small></label>
+        <div id="mini" class="mini-mapa"></div>
+        <div class="dos-cols">
+            <label>Latitud<input id="lat" name="lat" value="{{ ruta.lat if ruta }}" required></label>
+            <label>Longitud<input id="lng" name="lng" value="{{ ruta.lng if ruta }}" required></label>
+        </div>
+        <label for="notas">Notas (opcional)</label>
+        <textarea id="notas" name="notas">{{ ruta.notas if ruta }}</textarea>
+        <button class="btn" type="submit">{{ 'Guardar cambios' if ruta else 'Asignar ruta' }}</button>
+    </form>
+</section>
+{% include "_leaflet.html" %}
+{% endblock %}
