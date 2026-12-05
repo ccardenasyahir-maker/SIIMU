@@ -9,30 +9,47 @@
 <div class="mapa-caja">
     <div id="mapa" role="region" aria-label="Mapa de incidencias"></div>
 
-    {% if sesion.rol == 'admin' %}
+    {# Filtros en la esquina superior izquierda disponibles en TODOS los mapas #}
     <button type="button" id="abrir-filtros" class="lupa" aria-expanded="false" aria-controls="panel-filtros"
-            aria-label="Buscar incidencias" title="Buscar incidencias">🔍</button>
+            aria-label="Filtrar incidencias en el mapa" title="Filtrar incidencias">🔍</button>
     <div id="panel-filtros" class="panel-filtros" hidden>
-        <h2>Buscar incidencias</h2>
+        <h2>Filtrar incidencias</h2>
         <span id="conteo"></span>
         <div class="filtros">
-            <label>Zona<input id="f-zona" type="text" placeholder="Ej. Palermo"></label>
+            <label>Categoría
+                <select id="f-categoria"><option value="">Todas</option>
+                {% for c in categorias %}<option value="{{ c.nombre }}">{{ c.nombre }}</option>{% endfor %}</select></label>
+            {% if sesion.rol != 'empleado' %}
             <label>Departamento
                 <select id="f-depto"><option value="">Todos</option>
-                {% for nombre in departamentos %}<option>{{ nombre }}</option>{% endfor %}</select></label>
-            <label>Inspector
-                <select id="f-inspector"><option value="">Todos</option>
-                {% for u in inspectores %}<option>{{ u.nombre }}</option>{% endfor %}</select></label>
+                {% for nombre in departamentos %}<option value="{{ nombre }}">{{ nombre }}</option>{% endfor %}</select></label>
+            {% endif %}
+            <label>Zona
+                <div class="combo-wrap">
+                    <input id="f-zona" type="text" placeholder="Escribir zona..." autocomplete="off"
+                           data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
+                    <div class="combo-lista" id="lista-f-zonas" hidden></div>
+                </div>
+            </label>
             <label>Estado
                 <select id="f-estado"><option value="">Todos</option>
-                {% for e in estados %}<option>{{ e }}</option>{% endfor %}</select></label>
-            <label>Fecha<input id="f-fecha" type="date"></label>
+                {% for e in estados %}<option value="{{ e }}">{{ e }}</option>{% endfor %}</select></label>
+            {% if sesion.rol == 'admin' %}
+            <label>Inspector
+                <select id="f-inspector"><option value="">Todos</option>
+                {% for u in inspectores %}<option value="{{ u.nombre }}">{{ u.nombre }}</option>{% endfor %}</select></label>
+            {% endif %}
+            <div class="dos-cols" style="gap:8px">
+                <label>Desde<input id="f-desde" type="date"></label>
+                <label>Hasta<input id="f-hasta" type="date"></label>
+            </div>
             <button type="button" id="limpiar" class="btn btn-gris">Limpiar</button>
         </div>
     </div>
-    {% elif sesion.rol == 'inspector' %}
+
+    {% if sesion.rol == 'inspector' %}
     <a class="fab fab2" href="{{ url_for('inspector_rutas') }}" aria-label="Mis rutas y visitas" title="Mis rutas y visitas">📋</a>
-    <a class="fab" href="{{ url_for('inspector_nueva') }}" aria-label="Reportar una incidencia nueva" title="Agregar pin">+</a>
+    <a class="fab" href="{{ url_for('inspector_nueva') }}" aria-label="Reportar una incidencia nueva" title="Agregar incidencia">+</a>
     {% elif sesion.rol == 'empleado' %}
     <a class="fab" href="{{ url_for('empleado_registros') }}" aria-label="Mis registros" title="Mis registros">📋</a>
     {% elif sesion.rol == 'ciudadano' %}
@@ -59,6 +76,7 @@
 </dialog>
 {% endif %}
 
+<script>const ZONAS_MAPA = {{ zonas|tojson }};</script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="{{ url_for('static', filename='js/mapa.js') }}"></script>
 {% endblock %}

@@ -98,12 +98,18 @@ TABLAS_PREFIJOS = {
     "Actividad": "ACT",
     "Denuncias": "DEN",
     "Incidencias": "INC",
-    "Orden_trabajo": "OT",
+    "Incidencias_Fotos": "IFT",
+    "Orden_trabajo": "ODT",
+    "Materiales_Usados": "MUS",
     "Auditorias": "AUD",
+    "Auditorias_Fotos": "AFT",
     "Asignar_rutas": "RUT",
+    "Rutas_completas": "RCP",
+    "Rutas_completas_fotos": "RCF",
 }
 
 ESTADOS_ACTIVIDAD = ["Emitida", "Asignada", "Visitado", "En proceso", "Trabajando", "Terminado"]
+ESTADOS_AUDITORIA = ["Trabajando", "Terminado"]
 
 TIPOS_EMERGENCIA = ["COMUN", "MAQUINARIA", "RIO_ULUA"]
 
@@ -1713,6 +1719,24 @@ def obtener_actividad_completa_bd(id_actividad):
 
             cur.execute(
                 """
+                SELECT f.id_incidencia, f.ruta_archivo
+                FROM dbo.Incidencias_Fotos AS f
+                INNER JOIN dbo.Incidencias AS i ON i.id = f.id_incidencia
+                WHERE i.id_actividad = ?
+                ORDER BY f.id
+                """,
+                (act_id,),
+            )
+            fotos_por_inc = {}
+            for fid_inc, ruta_arch in cur.fetchall():
+                key = str(fid_inc).strip()
+                fotos_por_inc.setdefault(key, []).append((ruta_arch or "").strip())
+
+            for inc_item in incidencias:
+                inc_item["fotos"] = fotos_por_inc.get(inc_item["id"], [])
+
+            cur.execute(
+                """
                 SELECT ot.id, ot.fecha,
                        LTRIM(RTRIM(CONCAT(u.Nombre, ' ', u.Apellido))),
                        c.Nombre, ot.Instrucciones, ot.[Descripción], ot.Estado
@@ -1733,9 +1757,39 @@ def obtener_actividad_completa_bd(id_actividad):
                     "instrucciones": (r[4] or "").strip() if r[4] else "-",
                     "descripcion": (r[5] or "").strip() if r[5] else "-",
                     "estado": (r[6] or "").strip(),
+                    "materiales": [],
                 }
                 for r in cur.fetchall()
             ]
+
+            if ordenes:
+                cur.execute(
+                    """
+                    SELECT mu.id, mu.id_orden, inv.Nombre, inv.Presentacion_cantidad,
+                           inv.Unidad_medida, mu.cantidad
+                    FROM dbo.Materiales_Usados AS mu
+                    INNER JOIN dbo.Orden_trabajo AS ot ON ot.id = mu.id_orden
+                    INNER JOIN dbo.Inventario AS inv ON inv.id = mu.id_inventario
+                    WHERE ot.id_actividad = ?
+                    ORDER BY mu.id
+                    """,
+                    (act_id,),
+                )
+                mat_por_orden = {}
+                for mr in cur.fetchall():
+                    pres = Decimal(str(mr[3]))
+                    cant = Decimal(str(mr[5]))
+                    total = (pres * cant).quantize(Decimal("0.01"))
+                    mat_por_orden.setdefault(str(mr[1]).strip(), []).append({
+                        "id": str(mr[0]).strip(),
+                        "nombre": (mr[2] or "").strip(),
+                        "presentacion": float(pres),
+                        "unidad": (mr[4] or "").strip(),
+                        "cantidad": int(cant) if cant == int(cant) else float(cant),
+                        "total": float(total),
+                    })
+                for o in ordenes:
+                    o["materiales"] = mat_por_orden.get(o["id"], [])
 
             cur.execute(
                 """
@@ -1756,15 +1810,65 @@ def obtener_actividad_completa_bd(id_actividad):
                     "inspector": (r[2] or "").strip(),
                     "estado": (r[3] or "").strip(),
                     "observacion": (r[4] or "").strip() if r[4] else "-",
+                    "fotos": [],
                 }
                 for r in cur.fetchall()
             ]
 
+            if auditorias:
+                cur.execute(
+                    """
+                    SELECT f.id_auditoria, f.ruta_archivo
+                    FROM dbo.Auditorias_Fotos AS f
+                    INNER JOIN dbo.Auditorias AS au ON au.id = f.id_auditoria
+                    WHERE au.id_actividad = ?
+                    ORDER BY f.id
+                    """,
+                    (act_id,),
+                )
+                fotos_por_aud = {}
+                for fid_aud, ruta_arch in cur.fetchall():
+                    key = str(fid_aud).strip()
+                    fotos_por_aud.setdefault(key, []).append((ruta_arch or "").strip())
+                for aud_item in auditorias:
+                    aud_item["fotos"] = fotos_por_aud.get(aud_item["id"], [])
+
+            estado_act = (af[2] or "").strip()
+            fecha_inicio_txt = _formatear_dt_vista(af[1])
+            resumen_cierre = None
+            if _normalizar_texto(estado_act) == "terminado":
+                aud_terminada = next(
+                    (au for au in auditorias if _normalizar_texto(au["estado"]) == "terminado"),
+                    None,
+                )
+                foto_antes = None
+                for inc_item in reversed(incidencias):
+                    if inc_item.get("fotos"):
+                        foto_antes = inc_item["fotos"][0]
+                        break
+                foto_despues = None
+                if aud_terminada and aud_terminada.get("fotos"):
+                    foto_despues = aud_terminada["fotos"][0]
+                else:
+                    for aud_item in auditorias:
+                        if aud_item.get("fotos"):
+                            foto_despues = aud_item["fotos"][0]
+                            break
+                resumen_cierre = {
+                    "fecha_inicio_txt": fecha_inicio_txt,
+                    "fecha_fin_txt": aud_terminada["fecha_txt"] if aud_terminada else "-",
+                    "auditoria_id": aud_terminada["id"] if aud_terminada else None,
+                    "auditoria_inspector": aud_terminada["inspector"] if aud_terminada else None,
+                    "auditoria_obs": aud_terminada["observacion"] if aud_terminada else None,
+                    "foto_antes": foto_antes,
+                    "foto_despues": foto_despues,
+                }
+
             primero = incidencias[0] if incidencias else (denuncias[0] if denuncias else None)
             return {
                 "id": str(af[0]).strip(),
-                "fecha_txt": _formatear_dt_vista(af[1]),
-                "estado": (af[2] or "").strip(),
+                "fecha_txt": fecha_inicio_txt,
+                "estado": estado_act,
                 "depto_id": primero["depto_id"] if primero else None,
                 "depto": primero["depto"] if primero else "Sin departamento",
                 "color": primero["color"] if primero else "#FF8C32",
@@ -1777,6 +1881,7 @@ def obtener_actividad_completa_bd(id_actividad):
                 "incidencias": incidencias,
                 "ordenes": ordenes,
                 "auditorias": auditorias,
+                "resumen_cierre": resumen_cierre,
             }
     except pyodbc.Error as exc:
         raise db.ErrorConexionBD(f"Error al consultar actividad completa: {exc}") from exc
@@ -2102,6 +2207,1015 @@ def asignar_ruta_protocolo_bd(id_inspector, id_asignado_por, id_zona, fecha_prog
         return None, ["No se pudo registrar la ruta de protocolo por una restricción de la base de datos."]
     except pyodbc.Error as exc:
         raise db.ErrorConexionBD(f"Error al asignar ruta de protocolo en BD: {exc}") from exc
+
+
+# --- Inspector: Notificaciones, Rutas asignadas, Rutas_completas e Incidencias ---
+def listar_notificaciones_inspector_bd(id_inspector):
+    """
+    Devuelve las rutas ('Asignada') y auditorías ('Pendiente'/'Asignada') pendientes
+    del inspector para mostrar en la burbuja de notificaciones del navbar.
+    """
+    iid = (id_inspector or "").strip()
+    if not iid:
+        return []
+    items = []
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT ar.id, ar.tipo_ruta, COALESCE(z.Nombre, ''), ar.fecha_asignacion
+                FROM dbo.Asignar_rutas AS ar
+                LEFT JOIN dbo.Zonas AS z ON z.id = ar.id_zona
+                WHERE ar.id_inspector = ? AND ar.Estado = 'Asignada'
+                ORDER BY ar.fecha_asignacion DESC, ar.id DESC
+                """,
+                (iid,),
+            )
+            for r in cur.fetchall():
+                rid = str(r[0]).strip()
+                items.append({
+                    "clase": "ruta",
+                    "id": rid,
+                    "tipo": (r[1] or "").strip(),
+                    "zona": (r[2] or "").strip(),
+                    "fecha_txt": _formatear_dt_vista(r[3]),
+                    "texto": f"Se asignó la ruta: {rid}",
+                })
+
+            cur.execute(
+                """
+                SELECT au.id, au.id_actividad, au.fecha
+                FROM dbo.Auditorias AS au
+                WHERE au.id_inspector = ? AND au.Estado IN ('Pendiente', 'Asignada')
+                ORDER BY au.fecha DESC, au.id DESC
+                """,
+                (iid,),
+            )
+            for r in cur.fetchall():
+                auid = str(r[0]).strip()
+                items.append({
+                    "clase": "auditoria",
+                    "id": auid,
+                    "id_actividad": str(r[1]).strip(),
+                    "tipo": "AUDITORÍA",
+                    "zona": "",
+                    "fecha_txt": _formatear_dt_vista(r[2]),
+                    "texto": f"Se asignó la auditoría: {auid}",
+                })
+
+            # Notificación cuando un departamento ya creó una orden de trabajo sobre una incidencia del inspector
+            cur.execute(
+                """
+                SELECT ot.id, i.id, ot.id_actividad, c.Nombre, ot.fecha, ot.Estado
+                FROM dbo.Orden_trabajo AS ot
+                INNER JOIN dbo.Incidencias AS i ON i.id_actividad = ot.id_actividad
+                INNER JOIN dbo.Cuadrillas AS c ON c.id = ot.id_cuadrilla
+                WHERE i.id_inspector = ? AND ot.Estado IN ('En proceso', 'Trabajando')
+                ORDER BY ot.fecha DESC, ot.id DESC
+                """,
+                (iid,),
+            )
+            vistas_act = set()
+            for r in cur.fetchall():
+                oid = str(r[0]).strip()
+                inc_id = str(r[1]).strip()
+                aid = str(r[2]).strip()
+                if aid in vistas_act:
+                    continue
+                vistas_act.add(aid)
+                cuadrilla = (r[3] or "").strip()
+                est_ot = (r[5] or "En proceso").strip()
+                items.append({
+                    "clase": "seguimiento",
+                    "id": oid,
+                    "id_actividad": aid,
+                    "tipo": est_ot.upper(),
+                    "zona": cuadrilla,
+                    "fecha_txt": _formatear_dt_vista(r[4]),
+                    "texto": f"Ya están trabajando en tu reporte: {inc_id}",
+                })
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar notificaciones del inspector: {exc}") from exc
+    return items
+
+
+def listar_notificaciones_empleado_bd(id_departamento):
+    """
+    Devuelve las incidencias del departamento del empleado que aún no tienen
+    una orden de trabajo creada, para mostrarlas en la burbuja de notificaciones.
+    """
+    dep_id = (id_departamento or "").strip()
+    if not dep_id:
+        return []
+    consulta = """
+        SELECT
+            i.id,
+            i.id_actividad,
+            cat.Nombre AS categoria,
+            COALESCE(z.Nombre, 'Sin zona') AS zona,
+            i.fecha
+        FROM dbo.Incidencias AS i
+        INNER JOIN dbo.Categorias AS cat ON cat.id = i.id_categoria
+        LEFT JOIN dbo.Zonas AS z ON z.id = i.id_zona
+        WHERE cat.id_Departamento = ?
+          AND NOT EXISTS (
+              SELECT 1 FROM dbo.Orden_trabajo AS ot WHERE ot.id_actividad = i.id_actividad
+          )
+        ORDER BY i.fecha DESC, i.id DESC
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta, (dep_id,))
+            items = []
+            for r in cur.fetchall():
+                inc_id = str(r[0]).strip()
+                items.append({
+                    "clase": "incidencia",
+                    "id": inc_id,
+                    "id_actividad": str(r[1]).strip(),
+                    "tipo": (r[2] or "").strip(),
+                    "zona": (r[3] or "").strip(),
+                    "fecha_txt": _formatear_dt_vista(r[4]),
+                    "texto": f"Nueva incidencia sin orden: {inc_id}",
+                })
+            return items
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar notificaciones del empleado: {exc}") from exc
+
+
+def listar_rutas_inspector_bd(id_inspector, terminadas=False):
+    """
+    Devuelve las rutas de un inspector desde dbo.Asignar_rutas:
+    - terminadas=False: Estado = 'Asignada'
+    - terminadas=True:  Estado = 'Completado' junto con su reporte y fotos
+    """
+    iid = (id_inspector or "").strip()
+    if not iid:
+        return []
+    estado_objetivo = "Completado" if terminadas else "Asignada"
+    consulta = """
+        SELECT
+            ar.id,
+            ar.tipo_ruta,
+            ar.id_inspector,
+            ar.id_denuncia,
+            ar.id_zona,
+            COALESCE(z.Nombre, '-') AS zona,
+            ar.Latitud,
+            ar.Longitud,
+            ar.Instrucciones,
+            ar.fecha_programada,
+            ar.fecha_asignacion,
+            ar.Estado,
+            dn.id_actividad,
+            cat.Nombre AS categoria,
+            d.Nombre AS departamento,
+            dn.[Descripción] AS desc_denuncia
+        FROM dbo.Asignar_rutas AS ar
+        LEFT JOIN dbo.Zonas AS z ON z.id = ar.id_zona
+        LEFT JOIN dbo.Denuncias AS dn ON dn.id = ar.id_denuncia
+        LEFT JOIN dbo.Categorias AS cat ON cat.id = dn.id_categoria
+        LEFT JOIN dbo.Departamentos AS d ON d.id = dn.id_departamento
+        WHERE ar.id_inspector = ? AND ar.Estado = ?
+        ORDER BY ar.fecha_programada ASC, ar.id DESC
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta, (iid, estado_objetivo))
+            filas = cur.fetchall()
+
+            rutas = []
+            for r in filas:
+                item = {
+                    "id": str(r[0]).strip(),
+                    "tipo_ruta": (r[1] or "").strip(),
+                    "id_inspector": str(r[2]).strip(),
+                    "id_denuncia": str(r[3]).strip() if r[3] else "",
+                    "id_zona": str(r[4]).strip() if r[4] else "",
+                    "zona": (r[5] or "-").strip(),
+                    "lat": float(r[6]) if r[6] is not None else None,
+                    "lng": float(r[7]) if r[7] is not None else None,
+                    "instrucciones": (r[8] or "").strip() if r[8] else "",
+                    "fecha_programada_txt": _formatear_dt_vista(r[9]),
+                    "fecha_asignacion_txt": _formatear_dt_vista(r[10]),
+                    "estado": (r[11] or "").strip(),
+                    "id_actividad": str(r[12]).strip() if r[12] else "",
+                    "categoria": (r[13] or "").strip() if r[13] else "",
+                    "departamento": (r[14] or "").strip() if r[14] else "",
+                    "desc_denuncia": (r[15] or "").strip() if r[15] else "",
+                    "reporte_id": "",
+                    "resultado": "",
+                    "fecha_completado_txt": "",
+                    "fotos": [],
+                }
+                rutas.append(item)
+
+            if terminadas and rutas:
+                # Adjuntar detalle de Rutas_completas + fotos (para PROTOCOLO)
+                cur.execute(
+                    """
+                    SELECT rc.id, rc.id_ruta, rc.Latitud, rc.Longitud, rc.[Descripción], rc.fecha_registro
+                    FROM dbo.Rutas_completas AS rc
+                    WHERE rc.id_inspector = ?
+                    """,
+                    (iid,),
+                )
+                rc_por_ruta = {}
+                for row in cur.fetchall():
+                    rc_por_ruta[str(row[1]).strip()] = {
+                        "id": str(row[0]).strip(),
+                        "lat": float(row[2]),
+                        "lng": float(row[3]),
+                        "descripcion": (row[4] or "").strip() if row[4] else "",
+                        "fecha_txt": _formatear_dt_vista(row[5]),
+                    }
+
+                cur.execute(
+                    """
+                    SELECT f.id_ruta_completa, f.ruta_archivo
+                    FROM dbo.Rutas_completas_fotos AS f
+                    INNER JOIN dbo.Rutas_completas AS rc ON rc.id = f.id_ruta_completa
+                    WHERE rc.id_inspector = ?
+                    ORDER BY f.id
+                    """,
+                    (iid,),
+                )
+                fotos_rc = {}
+                for rcid, path in cur.fetchall():
+                    fotos_rc.setdefault(str(rcid).strip(), []).append((path or "").strip())
+
+                # Adjuntar detalle de Incidencias + fotos (para DENUNCIA)
+                cur.execute(
+                    """
+                    SELECT i.id, i.id_actividad, i.[Descripción], i.fecha
+                    FROM dbo.Incidencias AS i
+                    WHERE i.id_inspector = ?
+                    ORDER BY i.fecha DESC, i.id DESC
+                    """,
+                    (iid,),
+                )
+                inc_por_act = {}
+                for row in cur.fetchall():
+                    aid = str(row[1]).strip()
+                    if aid not in inc_por_act:
+                        inc_por_act[aid] = {
+                            "id": str(row[0]).strip(),
+                            "descripcion": (row[2] or "").strip() if row[2] else "",
+                            "fecha_txt": _formatear_dt_vista(row[3]),
+                        }
+
+                cur.execute(
+                    """
+                    SELECT f.id_incidencia, f.ruta_archivo
+                    FROM dbo.Incidencias_Fotos AS f
+                    INNER JOIN dbo.Incidencias AS i ON i.id = f.id_incidencia
+                    WHERE i.id_inspector = ?
+                    ORDER BY f.id
+                    """,
+                    (iid,),
+                )
+                fotos_inc = {}
+                for inc_id, path in cur.fetchall():
+                    fotos_inc.setdefault(str(inc_id).strip(), []).append((path or "").strip())
+
+                for item in rutas:
+                    if item["tipo_ruta"] == "PROTOCOLO" and item["id"] in rc_por_ruta:
+                        rc = rc_por_ruta[item["id"]]
+                        item["reporte_id"] = rc["id"]
+                        item["resultado"] = rc["descripcion"]
+                        item["fecha_completado_txt"] = rc["fecha_txt"]
+                        item["lat"] = rc["lat"]
+                        item["lng"] = rc["lng"]
+                        item["fotos"] = fotos_rc.get(rc["id"], [])
+                    elif item["tipo_ruta"] == "DENUNCIA" and item["id_actividad"] in inc_por_act:
+                        inc = inc_por_act[item["id_actividad"]]
+                        item["reporte_id"] = inc["id"]
+                        item["resultado"] = inc["descripcion"]
+                        item["fecha_completado_txt"] = inc["fecha_txt"]
+                        item["fotos"] = fotos_inc.get(inc["id"], [])
+            return rutas
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar rutas del inspector: {exc}") from exc
+
+
+def obtener_ruta_asignada_bd(rid):
+    """Obtiene una ruta específica de dbo.Asignar_rutas (con su denuncia si es tipo DENUNCIA)."""
+    rid_limpio = (rid or "").strip()
+    if not rid_limpio:
+        return None
+    consulta = """
+        SELECT
+            ar.id, ar.tipo_ruta, ar.id_inspector, ar.id_asignado_por,
+            ar.id_denuncia, ar.id_zona, COALESCE(z.Nombre, '-') AS zona,
+            ar.Latitud, ar.Longitud, ar.Instrucciones,
+            ar.fecha_programada, ar.fecha_asignacion, ar.Estado
+        FROM dbo.Asignar_rutas AS ar
+        LEFT JOIN dbo.Zonas AS z ON z.id = ar.id_zona
+        WHERE ar.id = ?
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta, (rid_limpio,))
+            r = cur.fetchone()
+            if not r:
+                return None
+            ruta = {
+                "id": str(r[0]).strip(),
+                "tipo_ruta": (r[1] or "").strip(),
+                "id_inspector": str(r[2]).strip(),
+                "id_asignado_por": str(r[3]).strip(),
+                "id_denuncia": str(r[4]).strip() if r[4] else "",
+                "id_zona": str(r[5]).strip() if r[5] else "",
+                "zona": (r[6] or "-").strip(),
+                "lat": float(r[7]) if r[7] is not None else None,
+                "lng": float(r[8]) if r[8] is not None else None,
+                "instrucciones": (r[9] or "").strip() if r[9] else "",
+                "fecha_programada_txt": _formatear_dt_vista(r[10]),
+                "fecha_asignacion_txt": _formatear_dt_vista(r[11]),
+                "estado": (r[12] or "").strip(),
+            }
+            return ruta
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar ruta asignada: {exc}") from exc
+
+
+def completar_ruta_protocolo_bd(id_ruta, id_inspector, lat_txt, lng_txt, descripcion, rutas_fotos):
+    """
+    Registra el cierre de una ruta tipo PROTOCOLO en dbo.Rutas_completas (RCP-2026-000XXX),
+    guarda todas las fotos en dbo.Rutas_completas_fotos (RCF-2026-000XXX) y actualiza
+    dbo.Asignar_rutas.Estado = 'Completado' en una transacción atómica.
+    """
+    errores = []
+    rid = (id_ruta or "").strip()
+    iid = (id_inspector or "").strip()
+
+    lat_dec, err = _parsear_coordenada(lat_txt, -90, 90, "latitud")
+    if err:
+        errores.append(err)
+    lng_dec, err = _parsear_coordenada(lng_txt, -180, 180, "longitud")
+    if err:
+        errores.append(err)
+
+    desc_limpia = (descripcion or "").strip()
+    if len(desc_limpia) < 5:
+        errores.append("Escriba una descripción del recorrido realizado (mínimo 5 caracteres).")
+
+    if errores:
+        return None, errores
+
+    ahora = datetime.now()
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT id, id_inspector, tipo_ruta, Estado FROM dbo.Asignar_rutas WHERE id = ?",
+                (rid,),
+            )
+            rf = cur.fetchone()
+            if not rf:
+                return None, ["La ruta seleccionada no existe."]
+            if str(rf[1]).strip() != iid:
+                return None, ["No tiene permiso para completar una ruta de otro inspector."]
+            if (rf[2] or "").strip().upper() != "PROTOCOLO":
+                return None, ["Esta ruta no es de tipo PROTOCOLO."]
+            if (rf[3] or "").strip() != "Asignada":
+                return None, ["Esta ruta ya fue completada anteriormente."]
+
+            rcp_id = generar_siguiente_id(cur, "Rutas_completas", "RCP", 2026)
+
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO dbo.Rutas_completas
+                        (id, id_ruta, id_inspector, Latitud, Longitud, [Descripción], fecha_registro)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (rcp_id, rid, iid, lat_dec, lng_dec, desc_limpia, ahora),
+                )
+
+                fotos_ids = []
+                for ruta_arch in rutas_fotos or []:
+                    rcf_id = generar_siguiente_id(cur, "Rutas_completas_fotos", "RCF", 2026)
+                    cur.execute(
+                        """
+                        INSERT INTO dbo.Rutas_completas_fotos
+                            (id, id_ruta_completa, ruta_archivo, fecha_subida)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        (rcf_id, rcp_id, ruta_arch, ahora),
+                    )
+                    fotos_ids.append(rcf_id)
+
+                cur.execute("UPDATE dbo.Asignar_rutas SET Estado = 'Completado' WHERE id = ?", (rid,))
+                conn.commit()
+            except pyodbc.Error:
+                conn.rollback()
+                raise
+
+            return {
+                "id": rcp_id,
+                "id_ruta": rid,
+                "fotos": fotos_ids,
+            }, None
+    except pyodbc.IntegrityError:
+        return None, ["Esta ruta ya tiene un cierre registrado en Rutas_completas."]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al completar ruta de protocolo: {exc}") from exc
+
+
+def completar_ruta_denuncia_bd(
+    id_ruta,
+    id_inspector,
+    es_emergencia,
+    id_emergencia,
+    referencia,
+    descripcion,
+    rutas_fotos,
+):
+    """
+    Registra una Incidencia (INC-2026-000XXX) heredando los datos de la Denuncia vinculada a la ruta,
+    guarda las fotos en dbo.Incidencias_Fotos (IFT-2026-000XXX), marca Asignar_rutas como 'Completado'
+    y actualiza Actividad y Denuncias a 'Visitado' en una transacción atómica.
+    """
+    errores = []
+    rid = (id_ruta or "").strip()
+    iid = (id_inspector or "").strip()
+    es_emr = (es_emergencia or "no").strip().lower() == "si"
+    emr_id = (id_emergencia or "").strip() if es_emr else None
+
+    if es_emr and not emr_id:
+        errores.append("Seleccionó que es una emergencia: busque y elija el nombre de la emergencia.")
+
+    ref_txt = (referencia or "").strip()
+    if ref_txt and len(ref_txt) > 255:
+        errores.append("La referencia no puede exceder 255 caracteres.")
+
+    desc_txt = (descripcion or "").strip()
+
+    if errores:
+        return None, errores
+
+    ahora = datetime.now()
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT id, id_inspector, tipo_ruta, id_denuncia, Estado FROM dbo.Asignar_rutas WHERE id = ?",
+                (rid,),
+            )
+            rf = cur.fetchone()
+            if not rf:
+                return None, ["La ruta seleccionada no existe."]
+            if str(rf[1]).strip() != iid:
+                return None, ["No tiene permiso para completar una ruta de otro inspector."]
+            if (rf[2] or "").strip().upper() != "DENUNCIA" or not rf[3]:
+                return None, ["Esta ruta no está vinculada a una denuncia."]
+            if (rf[4] or "").strip() != "Asignada":
+                return None, ["Esta ruta ya fue completada anteriormente."]
+
+            did = str(rf[3]).strip()
+            cur.execute(
+                """
+                SELECT id_actividad, id_departamento, id_categoria, id_zona,
+                       Latitud, Longitud, Referencia, [Descripción]
+                FROM dbo.Denuncias
+                WHERE id = ?
+                """,
+                (did,),
+            )
+            df = cur.fetchone()
+            if not df:
+                return None, ["La denuncia vinculada a esta ruta no existe."]
+
+            if emr_id:
+                cur.execute("SELECT 1 FROM dbo.Emergencias WHERE id = ?", (emr_id,))
+                if not cur.fetchone():
+                    return None, ["La emergencia seleccionada no existe en la base de datos."]
+
+            id_actividad = str(df[0]).strip()
+            id_departamento = str(df[1]).strip()
+            id_categoria = str(df[2]).strip()
+            id_zona = str(df[3]).strip() if df[3] else None
+            lat = df[4]
+            lng = df[5]
+            ref_final = ref_txt if ref_txt else ((df[6] or "").strip() or None)
+            desc_final = desc_txt if desc_txt else ((df[7] or "").strip() or None)
+
+            inc_id = generar_siguiente_id(cur, "Incidencias", "INC", 2026)
+
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO dbo.Incidencias (
+                        id, id_inspector, id_emergencia, id_actividad,
+                        id_departamento, id_categoria, id_zona,
+                        Latitud, Longitud, Referencia, [Descripción], Estado, fecha
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Visitado', ?)
+                    """,
+                    (
+                        inc_id, iid, emr_id, id_actividad,
+                        id_departamento, id_categoria, id_zona,
+                        lat, lng, ref_final, desc_final, ahora,
+                    ),
+                )
+
+                fotos_ids = []
+                for ruta_arch in rutas_fotos or []:
+                    ift_id = generar_siguiente_id(cur, "Incidencias_Fotos", "IFT", 2026)
+                    cur.execute(
+                        """
+                        INSERT INTO dbo.Incidencias_Fotos (id, id_incidencia, ruta_archivo)
+                        VALUES (?, ?, ?)
+                        """,
+                        (ift_id, inc_id, ruta_arch),
+                    )
+                    fotos_ids.append(ift_id)
+
+                cur.execute("UPDATE dbo.Asignar_rutas SET Estado = 'Completado' WHERE id = ?", (rid,))
+                cur.execute("UPDATE dbo.Actividad SET estado = 'Visitado' WHERE id = ?", (id_actividad,))
+                cur.execute("UPDATE dbo.Denuncias SET Estado = 'Visitado' WHERE id_actividad = ?", (id_actividad,))
+                conn.commit()
+            except pyodbc.Error:
+                conn.rollback()
+                raise
+
+            return {
+                "id": inc_id,
+                "id_ruta": rid,
+                "id_actividad": id_actividad,
+                "fotos": fotos_ids,
+            }, None
+    except pyodbc.IntegrityError:
+        return None, ["No se pudo registrar la incidencia por una restricción de la base de datos."]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al registrar incidencia desde ruta: {exc}") from exc
+
+
+def crear_incidencia_directa_bd(
+    id_inspector,
+    es_emergencia,
+    id_emergencia,
+    id_categoria,
+    id_zona,
+    lat_txt,
+    lng_txt,
+    referencia,
+    descripcion,
+    rutas_fotos,
+):
+    """
+    Crea una incidencia directa (sin denuncia previa) en una transacción atómica:
+    1) dbo.Actividad (ACT-2026-000XXX, estado='Visitado')
+    2) dbo.Incidencias (INC-2026-000XXX, id_departamento resuelto desde Categorias)
+    3) dbo.Incidencias_Fotos (IFT-2026-000XXX por cada foto)
+    """
+    errores = []
+    iid = (id_inspector or "").strip()
+    es_emr = (es_emergencia or "no").strip().lower() == "si"
+    emr_id = (id_emergencia or "").strip() if es_emr else None
+
+    if es_emr and not emr_id:
+        errores.append("Seleccionó que es una emergencia: busque y elija el nombre de la emergencia.")
+
+    cat_id = (id_categoria or "").strip()
+    if not cat_id:
+        errores.append("Seleccione una categoría de la lista.")
+
+    zona_id = (id_zona or "").strip()
+    if not zona_id:
+        errores.append("Seleccione una zona válida de la lista.")
+
+    lat_dec, err = _parsear_coordenada(lat_txt, -90, 90, "latitud")
+    if err:
+        errores.append(err)
+    lng_dec, err = _parsear_coordenada(lng_txt, -180, 180, "longitud")
+    if err:
+        errores.append(err)
+
+    ref_limpia = (referencia or "").strip()
+    if len(ref_limpia) < 3:
+        errores.append("Debe indicar una referencia del lugar (mínimo 3 caracteres).")
+    elif len(ref_limpia) > 255:
+        errores.append("La referencia no puede exceder 255 caracteres.")
+
+    desc_limpia = (descripcion or "").strip()
+    if len(desc_limpia) < 5:
+        errores.append("Debe ingresar una descripción de la incidencia (mínimo 5 caracteres).")
+
+    if errores:
+        return None, errores
+
+    ahora = datetime.now()
+    estado_inicial = "Visitado"
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+
+            cur.execute("SELECT id, Nombre, id_Departamento FROM dbo.Categorias WHERE id = ?", (cat_id,))
+            cf = cur.fetchone()
+            if not cf:
+                return None, ["La categoría seleccionada no existe en la base de datos."]
+            depto_id = str(cf[2]).strip()
+
+            cur.execute("SELECT id, Nombre FROM dbo.Zonas WHERE id = ?", (zona_id,))
+            zf = cur.fetchone()
+            if not zf:
+                return None, ["La zona seleccionada no existe en la base de datos."]
+
+            if emr_id:
+                cur.execute("SELECT 1 FROM dbo.Emergencias WHERE id = ?", (emr_id,))
+                if not cur.fetchone():
+                    return None, ["La emergencia seleccionada no existe en la base de datos."]
+
+            act_id = generar_siguiente_id(cur, "Actividad", "ACT", 2026)
+            inc_id = generar_siguiente_id(cur, "Incidencias", "INC", 2026)
+
+            try:
+                cur.execute(
+                    "INSERT INTO dbo.Actividad (id, fecha_creacion, estado) VALUES (?, ?, ?)",
+                    (act_id, ahora, estado_inicial),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO dbo.Incidencias (
+                        id, id_inspector, id_emergencia, id_actividad,
+                        id_departamento, id_categoria, id_zona,
+                        Latitud, Longitud, Referencia, [Descripción], Estado, fecha
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        inc_id, iid, emr_id, act_id,
+                        depto_id, cat_id, zona_id,
+                        lat_dec, lng_dec, ref_limpia, desc_limpia, estado_inicial, ahora,
+                    ),
+                )
+
+                fotos_ids = []
+                for ruta_arch in rutas_fotos or []:
+                    ift_id = generar_siguiente_id(cur, "Incidencias_Fotos", "IFT", 2026)
+                    cur.execute(
+                        "INSERT INTO dbo.Incidencias_Fotos (id, id_incidencia, ruta_archivo) VALUES (?, ?, ?)",
+                        (ift_id, inc_id, ruta_arch),
+                    )
+                    fotos_ids.append(ift_id)
+
+                conn.commit()
+            except pyodbc.Error:
+                conn.rollback()
+                raise
+
+            return {
+                "id": inc_id,
+                "id_actividad": act_id,
+                "id_departamento": depto_id,
+                "categoria": (cf[1] or "").strip(),
+                "zona": (zf[1] or "").strip(),
+                "fotos": fotos_ids,
+            }, None
+    except pyodbc.IntegrityError:
+        return None, ["No se pudo guardar la incidencia por una restricción de la base de datos."]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al crear incidencia directa en BD: {exc}") from exc
+
+
+# --- Empleados: Inventario, Órdenes de trabajo y Materiales usados ---------
+def listar_inventario_bd():
+    """Devuelve todos los materiales de dbo.Inventario con su presentación y unidad."""
+    consulta = """
+        SELECT id, Nombre, Presentacion_cantidad, Unidad_medida
+        FROM dbo.Inventario
+        ORDER BY Nombre
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta)
+            return [
+                {
+                    "id": str(r[0]).strip(),
+                    "nombre": (r[1] or "").strip(),
+                    "presentacion": float(r[2]),
+                    "unidad": (r[3] or "").strip(),
+                }
+                for r in cur.fetchall()
+            ]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar inventario: {exc}") from exc
+
+
+def crear_orden_trabajo_bd(
+    id_actividad,
+    id_encargado,
+    id_depto_empleado,
+    id_cuadrilla,
+    instrucciones,
+    descripcion,
+    materiales_lista,
+):
+    """
+    Crea una orden de trabajo (ODT-2026-000XXX) SOLO para actividades del departamento del empleado,
+    inserta los materiales usados (MUS-2026-000XXX, opcional) y cambia Estado a 'En proceso'
+    en Orden_trabajo, Incidencias, Denuncias y Actividad en una transacción atómica.
+    """
+    errores = []
+    act_id = (id_actividad or "").strip()
+    enc_id = (id_encargado or "").strip()
+    dep_emp = (id_depto_empleado or "").strip()
+    cua_id = (id_cuadrilla or "").strip()
+    instr_limpia = (instrucciones or "").strip()
+    desc_limpia = (descripcion or "").strip()
+
+    if not cua_id:
+        errores.append("Seleccione una cuadrilla válida de la lista.")
+    if len(instr_limpia) < 5:
+        errores.append("Ingrese las instrucciones de la orden de trabajo (mínimo 5 caracteres).")
+    if len(desc_limpia) < 5:
+        errores.append("Ingrese la descripción del trabajo a realizar (mínimo 5 caracteres).")
+
+    # Validar lista opcional de materiales [(id_inventario, cantidad_int), ...]
+    materiales_validados = []
+    vistos = set()
+    for inv_id_raw, cant_raw in (materiales_lista or []):
+        inv_id = str(inv_id_raw or "").strip()
+        cant_txt = str(cant_raw or "").strip()
+        if not inv_id and not cant_txt:
+            continue
+        if not inv_id:
+            errores.append("Hay un material en la lista sin producto seleccionado.")
+            continue
+        if inv_id in vistos:
+            errores.append("No repita el mismo material en la lista; sume su cantidad en una sola fila.")
+            continue
+        try:
+            cant_int = int(cant_txt)
+            if cant_int <= 0:
+                raise ValueError
+        except ValueError:
+            errores.append("La cantidad de cada material debe ser un número entero mayor que 0.")
+            continue
+        vistos.add(inv_id)
+        materiales_validados.append((inv_id, cant_int))
+
+    if errores:
+        return None, errores
+
+    ahora = datetime.now()
+    estado_proceso = "En proceso"
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+
+            # Verificar que la actividad exista y pertenezca al departamento del empleado
+            cur.execute(
+                """
+                SELECT a.id, COALESCE(ci.id_Departamento, cd.id_Departamento) AS depto_act
+                FROM dbo.Actividad AS a
+                OUTER APPLY (
+                    SELECT TOP 1 c.id_Departamento
+                    FROM dbo.Incidencias i
+                    INNER JOIN dbo.Categorias c ON c.id = i.id_categoria
+                    WHERE i.id_actividad = a.id
+                    ORDER BY i.fecha DESC, i.id DESC
+                ) AS ci
+                OUTER APPLY (
+                    SELECT TOP 1 c.id_Departamento
+                    FROM dbo.Denuncias d
+                    INNER JOIN dbo.Categorias c ON c.id = d.id_categoria
+                    WHERE d.id_actividad = a.id
+                    ORDER BY d.fecha DESC, d.id DESC
+                ) AS cd
+                WHERE a.id = ?
+                """,
+                (act_id,),
+            )
+            af = cur.fetchone()
+            if not af:
+                return None, ["La actividad seleccionada no existe."]
+            if dep_emp and str(af[1] or "").strip() != dep_emp:
+                return None, ["Solo puede crear órdenes de trabajo para actividades de su departamento."]
+
+            cur.execute("SELECT id, Nombre FROM dbo.Cuadrillas WHERE id = ?", (cua_id,))
+            cf = cur.fetchone()
+            if not cf:
+                return None, ["La cuadrilla seleccionada no existe en la base de datos."]
+
+            for inv_id, _ in materiales_validados:
+                cur.execute("SELECT 1 FROM dbo.Inventario WHERE id = ?", (inv_id,))
+                if not cur.fetchone():
+                    return None, [f"El material '{inv_id}' no existe en el inventario."]
+
+            odt_id = generar_siguiente_id(cur, "Orden_trabajo", "ODT", 2026)
+
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO dbo.Orden_trabajo (
+                        id, id_actividad, fecha, id_encargado, id_cuadrilla,
+                        Instrucciones, [Descripción], Estado
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (odt_id, act_id, ahora, enc_id, cua_id, instr_limpia, desc_limpia, estado_proceso),
+                )
+
+                mat_ids = []
+                for inv_id, cant_int in materiales_validados:
+                    mus_id = generar_siguiente_id(cur, "Materiales_Usados", "MUS", 2026)
+                    cur.execute(
+                        """
+                        INSERT INTO dbo.Materiales_Usados (id, id_orden, id_inventario, cantidad)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        (mus_id, odt_id, inv_id, Decimal(cant_int)),
+                    )
+                    mat_ids.append(mus_id)
+
+                # Propagar 'En proceso' a Actividad, Incidencias y Denuncias del mismo id_actividad
+                cur.execute("UPDATE dbo.Actividad SET estado = ? WHERE id = ?", (estado_proceso, act_id))
+                cur.execute("UPDATE dbo.Incidencias SET Estado = ? WHERE id_actividad = ?", (estado_proceso, act_id))
+                cur.execute("UPDATE dbo.Denuncias SET Estado = ? WHERE id_actividad = ?", (estado_proceso, act_id))
+                conn.commit()
+            except pyodbc.Error:
+                conn.rollback()
+                raise
+
+            return {
+                "id": odt_id,
+                "id_actividad": act_id,
+                "cuadrilla": (cf[1] or "").strip(),
+                "materiales": mat_ids,
+                "estado": estado_proceso,
+            }, None
+    except pyodbc.IntegrityError:
+        return None, ["No se pudo registrar la orden de trabajo por una restricción de la base de datos."]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al crear orden de trabajo en BD: {exc}") from exc
+
+
+def listar_ordenes_depto_bd(id_departamento):
+    """Lista las órdenes de trabajo del departamento del empleado junto con sus materiales."""
+    dep_id = (id_departamento or "").strip()
+    if not dep_id:
+        return []
+    consulta = """
+        SELECT DISTINCT
+            ot.id,
+            ot.id_actividad,
+            ot.fecha,
+            LTRIM(RTRIM(CONCAT(u.Nombre, ' ', u.Apellido))) AS encargado,
+            c.Nombre AS cuadrilla,
+            ot.Instrucciones,
+            ot.[Descripción],
+            ot.Estado
+        FROM dbo.Orden_trabajo AS ot
+        INNER JOIN dbo.Usuarios AS u ON u.id = ot.id_encargado
+        INNER JOIN dbo.Cuadrillas AS c ON c.id = ot.id_cuadrilla
+        WHERE EXISTS (
+            SELECT 1 FROM dbo.Incidencias i
+            INNER JOIN dbo.Categorias cat ON cat.id = i.id_categoria
+            WHERE i.id_actividad = ot.id_actividad AND cat.id_Departamento = ?
+        )
+        OR EXISTS (
+            SELECT 1 FROM dbo.Denuncias d
+            INNER JOIN dbo.Categorias cat ON cat.id = d.id_categoria
+            WHERE d.id_actividad = ot.id_actividad AND cat.id_Departamento = ?
+        )
+        ORDER BY ot.fecha DESC, ot.id DESC
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta, (dep_id, dep_id))
+            ordenes = [
+                {
+                    "id": str(r[0]).strip(),
+                    "id_actividad": str(r[1]).strip(),
+                    "fecha_txt": _formatear_dt_vista(r[2]),
+                    "encargado": (r[3] or "").strip(),
+                    "cuadrilla": (r[4] or "").strip(),
+                    "instrucciones": (r[5] or "").strip() if r[5] else "-",
+                    "descripcion": (r[6] or "").strip() if r[6] else "-",
+                    "estado": (r[7] or "").strip(),
+                    "materiales": [],
+                }
+                for r in cur.fetchall()
+            ]
+            if ordenes:
+                ids = [o["id"] for o in ordenes]
+                placeholders = ",".join("?" for _ in ids)
+                cur.execute(
+                    f"""
+                    SELECT mu.id_orden, inv.Nombre, inv.Presentacion_cantidad, inv.Unidad_medida, mu.cantidad
+                    FROM dbo.Materiales_Usados AS mu
+                    INNER JOIN dbo.Inventario AS inv ON inv.id = mu.id_inventario
+                    WHERE mu.id_orden IN ({placeholders})
+                    ORDER BY mu.id
+                    """,
+                    tuple(ids),
+                )
+                por_orden = {}
+                for mr in cur.fetchall():
+                    pres = Decimal(str(mr[2]))
+                    cant = Decimal(str(mr[4]))
+                    total = (pres * cant).quantize(Decimal("0.01"))
+                    por_orden.setdefault(str(mr[0]).strip(), []).append({
+                        "nombre": (mr[1] or "").strip(),
+                        "presentacion": float(pres),
+                        "unidad": (mr[3] or "").strip(),
+                        "cantidad": int(cant) if cant == int(cant) else float(cant),
+                        "total": float(total),
+                    })
+                for o in ordenes:
+                    o["materiales"] = por_orden.get(o["id"], [])
+            return ordenes
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar órdenes del departamento: {exc}") from exc
+
+
+def crear_auditoria_bd(id_actividad, id_inspector, estado, observacion, rutas_fotos=None):
+    """
+    Registra una auditoría de campo (AUD-2026-000XXX) sobre una actividad que ya tenga
+    al menos una orden de trabajo, guarda sus fotos en dbo.Auditorias_Fotos (AFT-2026-000XXX)
+    y propaga el estado ('Trabajando' o 'Terminado') a dbo.Actividad, dbo.Denuncias,
+    dbo.Incidencias y dbo.Orden_trabajo con el mismo id_actividad.
+    Cualquier inspector puede auditar cualquier actividad con orden de trabajo.
+    """
+    errores = []
+    act_id = (id_actividad or "").strip()
+    iid = (id_inspector or "").strip()
+    est_limpio = (estado or "").strip()
+    obs_limpia = (observacion or "").strip()
+
+    if est_limpio not in ESTADOS_AUDITORIA:
+        errores.append("Seleccione un estado válido para la auditoría ('Trabajando' o 'Terminado').")
+    if len(obs_limpia) < 5:
+        errores.append("Ingrese la observación final de la auditoría (mínimo 5 caracteres).")
+
+    if errores:
+        return None, errores
+
+    ahora = datetime.now()
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT 1 FROM dbo.Actividad WHERE id = ?", (act_id,))
+            if not cur.fetchone():
+                return None, ["La actividad seleccionada no existe."]
+
+            cur.execute("SELECT COUNT(*) FROM dbo.Orden_trabajo WHERE id_actividad = ?", (act_id,))
+            n_ordenes = int((cur.fetchone() or [0])[0] or 0)
+            if n_ordenes <= 0:
+                return None, ["Solo se puede realizar una auditoría cuando la actividad ya cuenta con al menos una orden de trabajo."]
+
+            aud_id = generar_siguiente_id(cur, "Auditorias", "AUD", 2026)
+
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO dbo.Auditorias (id, fecha, id_actividad, id_inspector, Estado, [Observación])
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (aud_id, ahora, act_id, iid, est_limpio, obs_limpia),
+                )
+
+                fotos_ids = []
+                for ruta_arch in rutas_fotos or []:
+                    aft_id = generar_siguiente_id(cur, "Auditorias_Fotos", "AFT", 2026)
+                    cur.execute(
+                        """
+                        INSERT INTO dbo.Auditorias_Fotos (id, id_auditoria, ruta_archivo)
+                        VALUES (?, ?, ?)
+                        """,
+                        (aft_id, aud_id, ruta_arch),
+                    )
+                    fotos_ids.append(aft_id)
+
+                # Propagar estado ('Trabajando' o 'Terminado') a todas las tablas con el mismo id_actividad
+                cur.execute("UPDATE dbo.Actividad SET estado = ? WHERE id = ?", (est_limpio, act_id))
+                cur.execute("UPDATE dbo.Denuncias SET Estado = ? WHERE id_actividad = ?", (est_limpio, act_id))
+                cur.execute("UPDATE dbo.Incidencias SET Estado = ? WHERE id_actividad = ?", (est_limpio, act_id))
+                cur.execute("UPDATE dbo.Orden_trabajo SET Estado = ? WHERE id_actividad = ?", (est_limpio, act_id))
+                conn.commit()
+            except pyodbc.Error:
+                conn.rollback()
+                raise
+
+            return {
+                "id": aud_id,
+                "id_actividad": act_id,
+                "estado": est_limpio,
+                "fotos": fotos_ids,
+            }, None
+    except pyodbc.IntegrityError:
+        return None, ["No se pudo registrar la auditoría por una restricción de la base de datos."]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al crear auditoría en BD: {exc}") from exc
 
 
 def tiene_ruta_pendiente(iid):

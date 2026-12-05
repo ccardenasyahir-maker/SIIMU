@@ -1,51 +1,324 @@
 {% extends "base.html" %}
 {% block titulo %} - Nueva incidencia{% endblock %}
-{% block subtitulo %}Nueva incidencia{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Reportar nueva incidencia{% endblock %}
 {% block head %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
-{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver</a>{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver al mapa</a>{% endblock %}
 {% block contenido %}
-<section class="pagina formulario">
-    <h2>Reportar una incidencia</h2>
-    <form method="post" enctype="multipart/form-data">
-        <label for="tipo">Tipo de problema</label>
-        <select id="tipo" name="tipo" required>
-            <option value="">Elija el tipo de problema</option>
-            {% for nombre, d in departamentos.items() %}<optgroup label="{{ nombre }}">
-                {% for t in d.problemas %}<option>{{ t }}</option>{% endfor %}</optgroup>{% endfor %}
-        </select>
-        <p class="nota" id="depto-nota" style="margin:6px 0 0">El departamento responsable se asigna según el tipo de problema.</p>
-        <div class="dos-cols">
-            <label>Prioridad
-                <select name="prioridad" required>{% for p in prioridades %}<option>{{ p }}</option>{% endfor %}</select></label>
-            <label>Fecha de inspección<input name="fecha" type="date" value="{{ hoy }}" required></label>
+<section class="admin-wrap">
+    <div class="admin-form-card">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">Inspector · Nueva incidencia</span>
+                <h2>Reportar incidencia en el mapa</h2>
+                <p>Al guardar se creará automáticamente una nueva actividad en <code>dbo.Actividad</code>, el registro en <code>dbo.Incidencias</code> y sus fotos en <code>dbo.Incidencias_Fotos</code>.</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">Incidencia: INC-2026-000XXX</span>
+                <span class="proc-tabla">Actividad: ACT-2026-000XXX</span>
+                <span class="proc-tabla">Fotos: IFT-2026-000XXX</span>
+            </div>
         </div>
-        <label for="zona">Zona</label>
-        <input id="zona" name="zona" value="{{ pre.get('zona', '') }}" placeholder="Nombre de la colonia o barrio. Ej. Palermo" required>
-        <label>Ubicación <small>(toque el mapa en el punto exacto)</small></label>
-        <div id="mini" class="mini-mapa"></div>
-        <button type="button" class="btn btn-gris" id="mi-ubicacion" style="width:auto;margin-top:10px">📍 Usar mi ubicación actual</button>
-        <div class="dos-cols">
-            <label>Latitud<input id="lat" name="lat" value="{{ pre.get('lat', '') }}" required></label>
-            <label>Longitud<input id="lng" name="lng" value="{{ pre.get('lng', '') }}" required></label>
+
+        <div class="resumen" style="margin-bottom:18px; display:flex; flex-wrap:wrap; gap:10px 24px; font-size:.88rem;">
+            <div><small style="color:var(--gris);display:block">Inspector que reporta</small><strong>{{ sesion.nombre }}</strong> <span class="proc-tabla">{{ sesion.uid }}</span></div>
+            <div><small style="color:var(--gris);display:block">Fecha de creación</small><strong>Automática al enviar</strong></div>
         </div>
-        <label for="detalles">Detalles</label>
-        <textarea id="detalles" name="detalles" placeholder="Ej. En medio de la calle, frente a la pulpería" required></textarea>
-        <label for="foto">Foto (recomendada)</label>
-        <input id="foto" name="foto" type="file" accept="image/*" data-preview="vista">
-        <img id="vista" class="vista-previa" alt="Vista previa de la foto">
-        <button class="btn" type="submit">Guardar incidencia</button>
-    </form>
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" enctype="multipart/form-data" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">1. Emergencia</h3>
+                <div class="form-grid-2">
+                    <div>
+                        <span style="font-weight:600; font-size:.92rem; display:block">¿Es emergencia?</span>
+                        <div class="radios" style="margin-top:10px">
+                            <label><input type="radio" name="es_emergencia" value="no" {{ 'checked' if valores.es_emergencia != 'si' }}> No</label>
+                            <label><input type="radio" name="es_emergencia" value="si" {{ 'checked' if valores.es_emergencia == 'si' }}> Sí</label>
+                        </div>
+                        <span class="campo-ayuda">Marcado por defecto como <strong>No</strong>. Si marca <strong>Sí</strong>, busque la emergencia correspondiente.</span>
+                    </div>
+
+                    <div id="bloque-emergencia" {{ '' if valores.es_emergencia == 'si' else 'hidden' }}>
+                        <label for="buscar-emergencia" style="margin-top:0">
+                            Buscar emergencia
+                            <div class="combo-wrap">
+                                <input id="buscar-emergencia" name="emergencia_nombre" type="text"
+                                       value="{{ valores.emergencia_nombre }}" placeholder="Escriba el nombre de la emergencia..."
+                                       autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                                       data-bwignore="true" data-protonpass-ignore="true" data-form-type="other">
+                                <input id="id_emergencia" name="id_emergencia" type="hidden" value="{{ valores.id_emergencia }}">
+                                <div class="combo-lista" id="lista-emergencias" hidden></div>
+                            </div>
+                            <span class="combo-id-sel {{ 'ok' if valores.id_emergencia else '' }}" id="badge-id-emergencia">
+                                ID emergencia: <code>{{ valores.id_emergencia or 'Sin seleccionar' }}</code>
+                            </span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">2. Categoría, departamento y zona</h3>
+                <div class="form-grid-2">
+                    <label for="id_categoria">
+                        Categoría
+                        <select id="id_categoria" name="id_categoria" required>
+                            <option value="">Seleccione una categoría</option>
+                            {% for c in categorias %}
+                            <option value="{{ c.id }}" data-depto-id="{{ c.depto_id }}" data-depto-nombre="{{ c.depto }}" {{ 'selected' if valores.id_categoria == c.id }}>
+                                {{ c.nombre }} ({{ c.depto }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                        <span class="combo-id-sel {{ 'ok' if valores.id_categoria else '' }}" id="badge-id-categoria">
+                            ID categoría: <code>{{ valores.id_categoria or 'Sin seleccionar' }}</code>
+                        </span>
+                    </label>
+
+                    <label for="depto_auto">
+                        Departamento (automático según categoría)
+                        <input id="depto_auto" type="text" value="{{ valores.depto_nombre }}" placeholder="Se autocompleta al elegir categoría" readonly>
+                        <input id="id_departamento" name="id_departamento" type="hidden" value="{{ valores.id_departamento }}">
+                        <span class="combo-id-sel {{ 'ok' if valores.id_departamento else '' }}" id="badge-id-depto">
+                            ID departamento: <code>{{ valores.id_departamento or 'Sin seleccionar' }}</code>
+                        </span>
+                    </label>
+
+                    <label class="campo-full" for="buscar-zona">
+                        Zona
+                        <div class="combo-wrap">
+                            <input id="buscar-zona" name="zona_nombre" type="text"
+                                   value="{{ valores.zona_nombre }}" placeholder="Escriba el nombre de la zona..."
+                                   autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                                   data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                            <input id="id_zona" name="id_zona" type="hidden" value="{{ valores.id_zona }}">
+                            <div class="combo-lista" id="lista-zonas" hidden></div>
+                        </div>
+                        <span class="combo-id-sel {{ 'ok' if valores.id_zona else '' }}" id="badge-id-zona">
+                            ID zona: <code>{{ valores.id_zona or 'Sin seleccionar' }}</code>
+                        </span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">3. Ubicación exacta en el mapa</h3>
+                <label style="margin-top:0">
+                    Mapa de El Progreso, Yoro <small style="font-weight:400; color:var(--gris)">(toque el mapa para colocar el pin y rescatar Latitud y Longitud)</small>
+                </label>
+                <div id="mini" class="mini-mapa"></div>
+                <div style="margin:10px 0 12px">
+                    <button type="button" class="btn btn-gris" id="mi-ubicacion" style="padding:8px 16px; font-size:.88rem">📍 Usar mi ubicación actual</button>
+                </div>
+                <div class="form-grid-2">
+                    <label for="lat">
+                        Latitud
+                        <input id="lat" name="lat" type="text" value="{{ valores.lat }}" placeholder="15.401900" autocomplete="off" required>
+                    </label>
+                    <label for="lng">
+                        Longitud
+                        <input id="lng" name="lng" type="text" value="{{ valores.lng }}" placeholder="-87.795800" autocomplete="off" required>
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">4. Referencia, descripción y evidencia fotográfica</h3>
+                <div class="form-grid-2">
+                    <label class="campo-full" for="referencia">
+                        Referencia del lugar
+                        <textarea id="referencia" name="referencia" maxlength="255" rows="2"
+                                  placeholder="Ej. Frente a la esquina sur del parque, poste #14..."
+                                  style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.referencia }}</textarea>
+                        <span class="campo-ayuda">Campo obligatorio (máximo 255 caracteres).</span>
+                    </label>
+
+                    <label class="campo-full" for="descripcion">
+                        Descripción de la incidencia
+                        <textarea id="descripcion" name="descripcion" rows="4"
+                                  placeholder="Detalle lo observado en sitio..."
+                                  style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.descripcion }}</textarea>
+                        <span class="campo-ayuda">Campo obligatorio.</span>
+                    </label>
+
+                    <label class="campo-full" for="fotos">
+                        Fotos de evidencia (puede seleccionar varias imágenes)
+                        <input id="fotos" name="fotos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+                        <span class="campo-ayuda">Se guardarán en <code>dbo.Incidencias_Fotos</code> (IFT-2026-000XXX).</span>
+                        <div class="fotos-galeria" id="preview-fotos"></div>
+                    </label>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">Guardar incidencia</button>
+                <a class="btn btn-gris" href="{{ url_for('mapa') }}">Cancelar</a>
+            </div>
+        </form>
+    </div>
 </section>
+
 {% include "_leaflet.html" %}
-<script src="{{ url_for('static', filename='js/foto_preview.js') }}"></script>
 <script>
-document.getElementById("mi-ubicacion").addEventListener("click", function () {
-    if (!navigator.geolocation) { alert("Este dispositivo no permite obtener la ubicación."); return; }
-    navigator.geolocation.getCurrentPosition((p) => {
-        document.getElementById("lat").value = p.coords.latitude.toFixed(6);
-        document.getElementById("lng").value = p.coords.longitude.toFixed(6);
-        document.getElementById("lat").dispatchEvent(new Event("change"));
-    }, () => alert("No se pudo obtener la ubicación. Toque el mapa para marcar el punto."));
+const EMERGENCIAS_BD = {{ emergencias|tojson }};
+const ZONAS_BD = {{ zonas|tojson }};
+
+function normTxt(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+// Autocompletar departamento al seleccionar categoría
+const selCat = document.getElementById("id_categoria");
+const inpDeptoNombre = document.getElementById("depto_auto");
+const hidDeptoId = document.getElementById("id_departamento");
+const badgeCat = document.getElementById("badge-id-categoria");
+const badgeDepto = document.getElementById("badge-id-depto");
+
+function sincronizarCategoria() {
+    if (!selCat) return;
+    const opt = selCat.options[selCat.selectedIndex];
+    const catId = selCat.value;
+    const depId = opt ? (opt.dataset.deptoId || "") : "";
+    const depNom = opt ? (opt.dataset.deptoNombre || "") : "";
+
+    badgeCat.classList.toggle("ok", Boolean(catId));
+    badgeCat.innerHTML = `ID categoría: <code>${catId || "Sin seleccionar"}</code>`;
+
+    inpDeptoNombre.value = depNom;
+    hidDeptoId.value = depId;
+    badgeDepto.classList.toggle("ok", Boolean(depId));
+    badgeDepto.innerHTML = `ID departamento: <code>${depId || "Sin seleccionar"}</code>`;
+}
+if (selCat) {
+    selCat.addEventListener("change", sincronizarCategoria);
+    sincronizarCategoria();
+}
+
+// Buscador genérico (Emergencia y Zona)
+function crearBuscador({ inputId, hiddenId, listaId, badgeId, etiqueta, datos, campoNombre, campoExtra, vacioTexto }) {
+    const inp = document.getElementById(inputId);
+    const hid = document.getElementById(hiddenId);
+    const lista = document.getElementById(listaId);
+    const badge = document.getElementById(badgeId);
+
+    function setBadge(val) {
+        badge.classList.toggle("ok", Boolean(val));
+        badge.innerHTML = `${etiqueta}: <code>${val || "Sin seleccionar"}</code>`;
+    }
+    function elegir(item) {
+        inp.value = item[campoNombre];
+        hid.value = item.id;
+        setBadge(item.id);
+        lista.hidden = true;
+    }
+    function render() {
+        const q = normTxt(inp.value);
+        const matches = datos.filter((item) =>
+            !q || normTxt(item[campoNombre]).includes(q) || normTxt(item.id).includes(q)
+        );
+        lista.innerHTML = "";
+        if (!matches.length) {
+            const d = document.createElement("div");
+            d.className = "combo-vacio";
+            d.textContent = vacioTexto;
+            lista.appendChild(d);
+        } else {
+            matches.slice(0, 15).forEach((item) => {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "combo-opcion";
+                const strong = document.createElement("strong");
+                strong.textContent = item[campoNombre];
+                const small = document.createElement("small");
+                small.textContent = campoExtra ? `${item.id} · ${item[campoExtra]}` : item.id;
+                btn.append(strong, small);
+                btn.addEventListener("mousedown", (ev) => { ev.preventDefault(); elegir(item); });
+                lista.appendChild(btn);
+            });
+        }
+        lista.hidden = false;
+    }
+    inp.addEventListener("focus", render);
+    inp.addEventListener("input", () => {
+        const exacto = datos.find((item) => normTxt(item[campoNombre]) === normTxt(inp.value));
+        if (exacto) { hid.value = exacto.id; setBadge(exacto.id); }
+        else { hid.value = ""; setBadge(""); }
+        render();
+    });
+    inp.addEventListener("blur", () => setTimeout(() => { lista.hidden = true; }, 120));
+    return { limpiar: () => { inp.value = ""; hid.value = ""; setBadge(""); lista.hidden = true; } };
+}
+
+const busEmr = crearBuscador({
+    inputId: "buscar-emergencia",
+    hiddenId: "id_emergencia",
+    listaId: "lista-emergencias",
+    badgeId: "badge-id-emergencia",
+    etiqueta: "ID emergencia",
+    datos: EMERGENCIAS_BD,
+    campoNombre: "nombre_evento",
+    campoExtra: "tipo",
+    vacioTexto: "No hay emergencias que coincidan.",
 });
+
+crearBuscador({
+    inputId: "buscar-zona",
+    hiddenId: "id_zona",
+    listaId: "lista-zonas",
+    badgeId: "badge-id-zona",
+    etiqueta: "ID zona",
+    datos: ZONAS_BD,
+    campoNombre: "nombre",
+    vacioTexto: "No se encontraron zonas con ese nombre.",
+});
+
+// Toggle ¿Es emergencia?
+const bloqueEmr = document.getElementById("bloque-emergencia");
+document.querySelectorAll('input[name="es_emergencia"]').forEach((rad) => {
+    rad.addEventListener("change", () => {
+        const esSi = rad.value === "si" && rad.checked;
+        bloqueEmr.hidden = !esSi;
+        if (!esSi) busEmr.limpiar();
+    });
+});
+
+// Ubicación actual
+const btnUbic = document.getElementById("mi-ubicacion");
+if (btnUbic) {
+    btnUbic.addEventListener("click", () => {
+        if (!navigator.geolocation) { alert("Este dispositivo no permite obtener la ubicación."); return; }
+        navigator.geolocation.getCurrentPosition((p) => {
+            document.getElementById("lat").value = p.coords.latitude.toFixed(6);
+            document.getElementById("lng").value = p.coords.longitude.toFixed(6);
+            document.getElementById("lat").dispatchEvent(new Event("change"));
+        }, () => alert("No se pudo obtener la ubicación. Toque el mapa para marcar el punto."));
+    });
+}
+
+// Vista previa múltiple de fotos
+const inpFotos = document.getElementById("fotos");
+const galeria = document.getElementById("preview-fotos");
+if (inpFotos && galeria) {
+    inpFotos.addEventListener("change", () => {
+        galeria.innerHTML = "";
+        Array.from(inpFotos.files || []).forEach((file) => {
+            if (!file.type.startsWith("image/")) return;
+            const img = document.createElement("img");
+            img.className = "foto-thumb";
+            img.alt = file.name;
+            img.src = URL.createObjectURL(file);
+            galeria.appendChild(img);
+        });
+    });
+}
 </script>
 {% endblock %}

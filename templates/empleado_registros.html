@@ -1,27 +1,102 @@
 {% extends "base.html" %}
-{% block subtitulo %}Mis registros · {{ sesion.depto }}{% endblock %}
-{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver</a>{% endblock %}
+{% block titulo %} - Mis órdenes de trabajo{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Órdenes de trabajo · {{ sesion.depto }}{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver al mapa</a>{% endblock %}
 {% block contenido %}
-<section class="pagina">
-    <h2>Actividades asignadas</h2>
-    <div class="tabla-caja tabla-color"><table>
-        <thead><tr><th>ID</th><th>Incidencia</th><th>Personal</th><th>Fecha</th><th>Instrucciones</th></tr></thead>
-        <tbody>
-        {% for a in actividades %}
-            <tr><td>{{ a.id }}</td><td><a href="{{ url_for('empleado_incidencia', iid=a.incidencia) }}">{{ a.incidencia }} · {{ obtener(a.incidencia).tipo }}</a></td>
-                <td>{{ a.personal }}</td><td>{{ a.fecha|fcorta }}</td><td>{{ a.instrucciones }}</td></tr>
-        {% else %}<tr><td colspan="5" class="vacio">Todavía no hay actividades asignadas.</td></tr>{% endfor %}
-        </tbody>
-    </table></div>
-    <h2 style="margin-top:26px">Contrarreportes enviados</h2>
-    <div class="tabla-caja"><table>
-        <thead class="tabla-verde"><tr><th>Incidencia</th><th>Fecha</th><th>Autor</th><th>Contenido</th></tr></thead>
-        <tbody>
-        {% for x in contras %}
-            <tr><td><a href="{{ url_for('empleado_incidencia', iid=x.incidencia) }}">{{ x.incidencia }}</a></td><td>{{ x.fecha|fcorta }}</td><td>{{ x.autor }}</td>
-                <td style="white-space:pre-line">{{ x.texto }}</td></tr>
-        {% else %}<tr><td colspan="4" class="vacio">Todavía no ha enviado contrarreportes.</td></tr>{% endfor %}
-        </tbody>
-    </table></div>
+<section class="admin-wrap">
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <div>
+                <span class="admin-badge">{{ sesion.depto }} · Registros</span>
+                <h3 style="margin-top:6px">Órdenes de trabajo registradas</h3>
+            </div>
+            <span class="admin-pill" id="conteo-odt">{{ ordenes|length }} de {{ ordenes|length }} registradas</span>
+        </div>
+
+        <form class="admin-filtros" id="form-f-odt" aria-label="Filtros de órdenes de trabajo" autocomplete="off">
+            <label for="f-odt-cua">
+                Cuadrilla
+                <input id="f-odt-cua" type="text" placeholder="Todas" autocomplete="off">
+            </label>
+            <label for="f-odt-id">
+                ID Orden / Act.
+                <input id="f-odt-id" type="text" placeholder="ODT-2026-..." autocomplete="off">
+            </label>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Aplicar filtros</button>
+            <button type="button" class="btn-filtro" id="f-odt-limpiar">Limpiar</button>
+        </form>
+
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID Orden / Act.</th>
+                        <th>Fecha</th>
+                        <th>Encargado / Cuadrilla</th>
+                        <th>Instrucciones, Descripción y Materiales</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-odt">
+                {% for o in ordenes %}
+                    <tr data-id="{{ (o.id ~ ' ' ~ o.id_actividad)|lower }}" data-cua="{{ o.cuadrilla|lower }}">
+                        <td>
+                            <span class="proc-tabla">{{ o.id }}</span><br>
+                            <a class="proc-accion" href="{{ url_for('actividad_detalle', aid=o.id_actividad) }}">{{ o.id_actividad }}</a>
+                        </td>
+                        <td>{{ o.fecha_txt }}</td>
+                        <td><strong>{{ o.cuadrilla }}</strong><br><small>{{ o.encargado }}</small></td>
+                        <td>
+                            <strong>{{ o.instrucciones }}</strong>
+                            {% if o.descripcion != '-' %}<br><small>{{ o.descripcion }}</small>{% endif %}
+                            {% if o.materiales %}
+                            <div class="mat-chips">
+                                {% for m in o.materiales %}
+                                <span class="mat-chip">{{ m.nombre }}: {{ m.cantidad }} × {{ '%.2f'|format(m.presentacion) }} = <strong>{{ '%.2f'|format(m.total) }} {{ m.unidad }}</strong></span>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </td>
+                        <td><span class="prio-badge prio-media">{{ o.estado }}</span></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="5" class="vacio">Todavía no hay órdenes de trabajo registradas en {{ sesion.depto }}.</td></tr>
+                {% endfor %}
+                    <tr id="fila-odt-vacia" hidden><td colspan="5" class="vacio">Ninguna orden coincide con los filtros aplicados.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
 </section>
+
+<script>
+const fOdtCua = document.getElementById("f-odt-cua");
+const fOdtId = document.getElementById("f-odt-id");
+const fOdtLimpiar = document.getElementById("f-odt-limpiar");
+const formFOdt = document.getElementById("form-f-odt");
+const filasOdt = Array.from(document.querySelectorAll("#tbody-odt tr[data-id]"));
+const filaOdtVacia = document.getElementById("fila-odt-vacia");
+const conteoOdt = document.getElementById("conteo-odt");
+
+function normO(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+function filtrarOdt() {
+    const cua = normO(fOdtCua.value);
+    const oid = normO(fOdtId.value);
+    let vis = 0;
+    filasOdt.forEach((tr) => {
+        const ok = (!cua || normO(tr.dataset.cua).includes(cua))
+                && (!oid || normO(tr.dataset.id).includes(oid));
+        tr.hidden = !ok;
+        if (ok) vis++;
+    });
+    if (filaOdtVacia) filaOdtVacia.hidden = vis > 0 || filasOdt.length === 0;
+    if (conteoOdt) conteoOdt.textContent = `${vis} de ${filasOdt.length} registradas`;
+}
+if (formFOdt) formFOdt.addEventListener("submit", (e) => { e.preventDefault(); filtrarOdt(); });
+[fOdtCua, fOdtId].forEach((el) => el && el.addEventListener("input", filtrarOdt));
+if (fOdtLimpiar) fOdtLimpiar.addEventListener("click", () => { fOdtCua.value = ""; fOdtId.value = ""; filtrarOdt(); });
+</script>
 {% endblock %}

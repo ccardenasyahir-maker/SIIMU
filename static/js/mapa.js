@@ -44,7 +44,14 @@ function fichaHTML(i) {
     }
     const dl = filas.map(([k, v]) => `<dt>${k}</dt><dd>${escapar(v)}</dd>`).join("");
     const e = ENLACES[ROL];
-    const enlace = e ? `<p style="margin:10px 0 0"><a class="btn" style="padding:7px 16px" href="${e[0]}${encodeURIComponent(i.id)}">${e[1]}</a></p>` : "";
+    let botones = "";
+    if (e) {
+        botones += `<a class="btn" style="padding:7px 14px" href="${e[0]}${encodeURIComponent(i.id)}">${e[1]}</a>`;
+    }
+    if (ROL === "inspector" && i.conteos && i.conteos.ordenes > 0) {
+        botones += ` <a class="btn btn-gris" style="padding:7px 12px" href="/inspector/actividad/${encodeURIComponent(i.id)}/auditoria">Auditar</a>`;
+    }
+    const enlace = botones ? `<p style="margin:10px 0 0; display:flex; gap:6px; flex-wrap:wrap">${botones}</p>` : "";
     const foto = i.foto ? `<img src="${i.foto}" alt="Foto de la incidencia" style="width:100%;max-height:110px;object-fit:cover;border-radius:8px;margin-top:8px">` : "";
     return `<div class="ficha"><div class="depto" style="background:${escapar(i.color)}"></div>
             <h3>${escapar(i.depto)}</h3><dl>${dl}</dl>${foto}${enlace}</div>`;
@@ -52,16 +59,27 @@ function fichaHTML(i) {
 
 function valor(id) { const e = document.getElementById(id); return e ? e.value.trim().toLowerCase() : ""; }
 
+function normalizar(texto) {
+    return (texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
 function pintar() {
     capa.clearLayers();
-    const zona = valor("f-zona"), depto = valor("f-depto"), insp = valor("f-inspector"),
-          estado = valor("f-estado"), fecha = valor("f-fecha");
+    const categoria = normalizar(valor("f-categoria"));
+    const zona = normalizar(valor("f-zona"));
+    const depto = normalizar(valor("f-depto"));
+    const insp = normalizar(valor("f-inspector"));
+    const estado = normalizar(valor("f-estado"));
+    const desde = valor("f-desde");
+    const hasta = valor("f-hasta");
     const visibles = incidencias.filter((i) =>
-        (!zona || i.zona.toLowerCase().includes(zona)) &&
-        (!depto || i.depto.toLowerCase() === depto) &&
-        (!insp || (i.inspector || "").toLowerCase() === insp) &&
-        (!estado || i.estado.toLowerCase() === estado) &&
-        (!fecha || i.fecha_iso === fecha));
+        (!categoria || normalizar(i.tipo) === categoria) &&
+        (!zona || normalizar(i.zona).includes(zona)) &&
+        (!depto || normalizar(i.depto) === depto) &&
+        (!insp || normalizar(i.inspector) === insp) &&
+        (!estado || normalizar(i.estado) === estado) &&
+        (!desde || (i.fecha_iso && i.fecha_iso >= desde)) &&
+        (!hasta || (i.fecha_iso && i.fecha_iso <= hasta)));
     visibles.forEach((i) => L.marker([i.lat, i.lng], { icon: iconoPin(i.color) }).addTo(capa).bindPopup(fichaHTML(i), { maxWidth: 240, maxHeight: Math.max(160, mapa.getSize().y - 100) }));
     const conteo = document.getElementById("conteo");
     if (conteo) conteo.textContent = `${visibles.length} de ${incidencias.length} incidencias`;
@@ -82,6 +100,41 @@ if (lupa) {
     const alternar = (abrir) => { panel.hidden = !abrir; lupa.setAttribute("aria-expanded", abrir); };
     lupa.addEventListener("click", () => alternar(panel.hidden));
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") alternar(false); });
+}
+
+// Autocompletado de Zonas dentro del panel de filtros del mapa
+const inpZonaMapa = document.getElementById("f-zona");
+const listaZonaMapa = document.getElementById("lista-f-zonas");
+if (inpZonaMapa && listaZonaMapa && typeof ZONAS_MAPA !== "undefined") {
+    function renderZonasMapa() {
+        const q = normalizar(inpZonaMapa.value);
+        const matches = ZONAS_MAPA.filter((z) => !q || normalizar(z.nombre).includes(q));
+        listaZonaMapa.innerHTML = "";
+        if (!matches.length) {
+            const d = document.createElement("div");
+            d.className = "combo-vacio";
+            d.textContent = "Sin coincidencias";
+            listaZonaMapa.appendChild(d);
+        } else {
+            matches.slice(0, 12).forEach((z) => {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "combo-opcion";
+                btn.innerHTML = `<strong>${escapar(z.nombre)}</strong>`;
+                btn.addEventListener("mousedown", (ev) => {
+                    ev.preventDefault();
+                    inpZonaMapa.value = z.nombre;
+                    listaZonaMapa.hidden = true;
+                    pintar();
+                });
+                listaZonaMapa.appendChild(btn);
+            });
+        }
+        listaZonaMapa.hidden = false;
+    }
+    inpZonaMapa.addEventListener("focus", renderZonasMapa);
+    inpZonaMapa.addEventListener("input", renderZonasMapa);
+    inpZonaMapa.addEventListener("blur", () => setTimeout(() => { listaZonaMapa.hidden = true; }, 120));
 }
 
 // Los avisos desaparecen solos (o al tocarlos)

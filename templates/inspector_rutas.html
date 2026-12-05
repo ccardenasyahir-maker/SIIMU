@@ -1,29 +1,87 @@
 {% extends "base.html" %}
-{% block subtitulo %}Mis rutas y visitas{% endblock %}
-{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver</a>{% endblock %}
+{% block titulo %} - {{ 'Rutas terminadas' if modo == 'terminadas' else 'Mis rutas asignadas' }}{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Lista de tareas{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver al mapa</a>{% endblock %}
 {% block contenido %}
-<section class="pagina">
-    <h2>Tablero de actividades</h2>
-    <nav class="tabs" aria-label="Estado de las rutas">
-        <a href="{{ url_for('inspector_rutas') }}" {% if modo == 'pendientes' %}aria-current="page"{% endif %}>Pendientes</a>
-        <a href="{{ url_for('inspector_rutas', modo='terminadas') }}" {% if modo == 'terminadas' %}aria-current="page"{% endif %}>Terminadas</a>
-    </nav>
-    {% for r in lista %}
-    <article class="ruta-card {{ 'hecha' if modo == 'terminadas' }}">
-        <h3>{{ r.tipo }} · {{ r.zona }} <span class="sello">{{ r.id }}</span></h3>
-        <span>Fecha: {{ r.fecha|fcorta }} · Coordenadas: {{ '%.4f'|format(r.lat) }}, {{ '%.4f'|format(r.lng) }}</span>
-        {% if r.notas %}<span>Indicaciones: {{ r.notas }}</span>{% endif %}
-        {% if modo == 'terminadas' %}<span>Resultado: {{ r.resultado }}</span>{% if r.foto %}<img src="{{ url_for('static', filename='uploads/' ~ r.foto) }}" alt="Evidencia de la visita" style="max-width:220px;border-radius:10px;margin-top:6px">{% endif %}{% endif %}
-        {% if modo == 'pendientes' %}
-        <div class="acciones">
-            <a class="btn" href="{{ url_for('inspector_visita', rid=r.id) }}">Registrar visita</a>
-            <a class="btn" href="https://www.openstreetmap.org/?mlat={{ r.lat }}&mlon={{ r.lng }}#map=18/{{ r.lat }}/{{ r.lng }}" target="_blank" rel="noopener">Ver ubicación</a>
-            {% if r.tipo == 'Visita' %}<a class="btn" href="{{ url_for('inspector_nueva', lat=r.lat, lng=r.lng, zona=r.zona) }}">Reportar incidencia aquí</a>{% endif %}
+<section class="admin-wrap">
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <div>
+                <span class="admin-badge">Inspector · Lista de tareas</span>
+                <h3 style="margin-top:6px">{{ 'Rutas terminadas' if modo == 'terminadas' else 'Rutas asignadas pendientes' }}</h3>
+            </div>
+            <nav class="tabs" style="margin:0" aria-label="Estado de las rutas">
+                <a href="{{ url_for('inspector_rutas') }}" {% if modo == 'pendientes' %}aria-current="page"{% endif %}>Pendientes ({{ n_pendientes }})</a>
+                <a href="{{ url_for('inspector_rutas', modo='terminadas') }}" {% if modo == 'terminadas' %}aria-current="page"{% endif %}>Rutas terminadas ({{ n_terminadas }})</a>
+            </nav>
         </div>
-        {% endif %}
-    </article>
-    {% else %}
-    <p class="vacio">{{ 'No tiene rutas pendientes.' if modo == 'pendientes' else 'Todavía no ha terminado ninguna ruta.' }}</p>
-    {% endfor %}
+
+        {% for r in lista %}
+        <article class="insp-card {{ 'hecha' if modo == 'terminadas' }}">
+            <div class="insp-card-top">
+                <h3>
+                    <span class="admin-pill">{{ r.tipo_ruta }}</span>
+                    {{ r.zona }}
+                    {% if r.categoria %} · {{ r.categoria }}{% endif %}
+                </h3>
+                <div class="admin-id-badges">
+                    <span class="proc-tabla">{{ r.id }}</span>
+                    {% if r.id_denuncia %}<span class="proc-tabla">{{ r.id_denuncia }}</span>{% endif %}
+                    {% if r.reporte_id %}<span class="proc-tabla">{{ r.reporte_id }}</span>{% endif %}
+                    <span class="prio-badge {{ 'prio-baja' if modo == 'terminadas' else 'prio-media' }}">{{ r.estado }}</span>
+                </div>
+            </div>
+
+            <div class="insp-meta">
+                <span><strong>Programada:</strong> {{ r.fecha_programada_txt }}</span>
+                <span><strong>Asignada:</strong> {{ r.fecha_asignacion_txt }}</span>
+                {% if r.departamento %}<span><strong>Departamento:</strong> {{ r.departamento }}</span>{% endif %}
+                {% if r.lat is not none and r.lng is not none %}
+                <span><strong>Coordenadas:</strong> {{ '%.5f'|format(r.lat) }}, {{ '%.5f'|format(r.lng) }}</span>
+                {% endif %}
+            </div>
+
+            {% if r.instrucciones %}
+            <p style="margin:2px 0; font-size:.9rem"><strong>Instrucciones:</strong> {{ r.instrucciones }}</p>
+            {% endif %}
+            {% if r.desc_denuncia and modo == 'pendientes' %}
+            <p style="margin:2px 0; font-size:.88rem; color:var(--gris)"><strong>Denuncia:</strong> {{ r.desc_denuncia }}</p>
+            {% endif %}
+
+            {% if modo == 'terminadas' %}
+                {% if r.fecha_completado_txt %}
+                <div class="insp-meta"><span><strong>Completada:</strong> {{ r.fecha_completado_txt }}</span></div>
+                {% endif %}
+                {% if r.resultado %}
+                <p style="margin:4px 0; font-size:.9rem"><strong>Reporte:</strong> {{ r.resultado }}</p>
+                {% endif %}
+                {% if r.fotos %}
+                <div class="fotos-galeria">
+                    {% for f in r.fotos %}
+                    <a href="{{ url_for('static', filename=f) }}" target="_blank" rel="noopener">
+                        <img class="foto-thumb" src="{{ url_for('static', filename=f) }}" alt="Evidencia de ruta {{ r.id }}">
+                    </a>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                {% if r.id_actividad %}
+                <div class="acciones" style="margin:8px 0 0">
+                    <a class="btn btn-gris" style="padding:7px 14px; font-size:.85rem" href="{{ url_for('actividad_detalle', aid=r.id_actividad) }}">Ver expediente {{ r.id_actividad }}</a>
+                </div>
+                {% endif %}
+            {% else %}
+                <div class="acciones" style="margin:8px 0 0">
+                    <a class="btn" style="padding:9px 18px; font-size:.88rem" href="{{ url_for('inspector_visita', rid=r.id) }}">Inspeccionar</a>
+                    {% if r.lat is not none and r.lng is not none %}
+                    <a class="btn btn-gris" style="padding:9px 16px; font-size:.86rem" href="https://www.openstreetmap.org/?mlat={{ r.lat }}&mlon={{ r.lng }}#map=18/{{ r.lat }}/{{ r.lng }}" target="_blank" rel="noopener">Ver ubicación</a>
+                    {% endif %}
+                </div>
+            {% endif %}
+        </article>
+        {% else %}
+        <p class="vacio">{{ 'No tiene rutas asignadas pendientes.' if modo == 'pendientes' else 'Todavía no ha completado ninguna ruta.' }}</p>
+        {% endfor %}
+    </div>
 </section>
 {% endblock %}

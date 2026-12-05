@@ -422,7 +422,7 @@ CREATE TABLE Asignar_rutas (
     fecha_programada DATETIME2 NULL,
     fecha_asignacion DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
     Estado VARCHAR(50) NOT NULL DEFAULT 'Asignada',
-
+    
     CONSTRAINT fk_rutas_inspector
         FOREIGN KEY (id_inspector) REFERENCES Usuarios (id),
     CONSTRAINT fk_rutas_asignado_por
@@ -444,5 +444,34 @@ CREATE TABLE Asignar_rutas (
 );
 GO
 
-select * from Cuadrillas
-select * from Emergencias
+-- Tabla para registrar el cierre / evidencia de rutas (especialmente PROTOCOLO)
+CREATE TABLE Rutas_completas (
+    id VARCHAR(30) PRIMARY KEY,              -- ej. RCP-2026-000001
+    id_ruta VARCHAR(30) NOT NULL UNIQUE,     -- Conecta 1 a 1 con Asignar_rutas.id
+    id_inspector VARCHAR(30) NOT NULL,
+    Latitud DECIMAL(9,6) NOT NULL,
+    Longitud DECIMAL(9,6) NOT NULL,
+    Descripción VARCHAR(MAX) NULL,
+    fecha_registro DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+
+    CONSTRAINT fk_rutas_completas_ruta
+        FOREIGN KEY (id_ruta) REFERENCES Asignar_rutas (id),
+    CONSTRAINT fk_rutas_completas_inspector
+        FOREIGN KEY (id_inspector) REFERENCES Usuarios (id)
+);
+GO
+
+-- Tabla hija para múltiples fotos por registro en Rutas_completas
+CREATE TABLE Rutas_completas_fotos (
+    id VARCHAR(30) PRIMARY KEY,              -- ej. RCF-2026-000001
+    id_ruta_completa VARCHAR(30) NOT NULL,
+    ruta_archivo VARCHAR(255) NOT NULL,
+    fecha_subida DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+
+    CONSTRAINT fk_rcf_ruta_completa
+        FOREIGN KEY (id_ruta_completa) REFERENCES Rutas_completas (id)
+);
+GO
+
+select * from Asignar_rutas
+select * from Actividad

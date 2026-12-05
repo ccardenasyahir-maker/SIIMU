@@ -118,7 +118,22 @@ def _resumen_rol_sesion():
 
 @app.context_processor
 def variables_globales():
-    return {"sesion": session, "ROLES": ROLES, "nav_resumen": _resumen_rol_sesion()}
+    notifs = []
+    rol = session.get("rol")
+    if request.endpoint not in (None, "static", "inicio", "login", "salir"):
+        try:
+            if rol == "inspector" and session.get("uid"):
+                notifs = datos.listar_notificaciones_inspector_bd(session["uid"])
+            elif rol == "empleado" and session.get("depto_id"):
+                notifs = datos.listar_notificaciones_empleado_bd(session["depto_id"])
+        except db.ErrorConexionBD:
+            notifs = []
+    return {
+        "sesion": session,
+        "ROLES": ROLES,
+        "nav_resumen": _resumen_rol_sesion(),
+        "notificaciones_usuario": notifs,
+    }
 
 
 app.add_template_filter(datos.fcorta, "fcorta")
@@ -137,6 +152,35 @@ def _guardar_foto(archivo):
     nombre = uuid4().hex + ext
     archivo.save(os.path.join(app.static_folder, "uploads", nombre))
     return nombre, None
+
+
+def _guardar_fotos_multiples(archivos):
+    """Guarda múltiples fotos en static/uploads y devuelve (['uploads/...'], error)."""
+    validos = [a for a in (archivos or []) if a and a.filename]
+    for a in validos:
+        ext = os.path.splitext(a.filename)[1].lower()
+        if ext not in EXTENSIONES_FOTO:
+            return [], f"El archivo '{a.filename}' no es válido. Solo se permiten fotos JPG, PNG o WEBP."
+
+    rutas = []
+    carpeta = os.path.join(app.static_folder, "uploads")
+    os.makedirs(carpeta, exist_ok=True)
+    for a in validos:
+        ext = os.path.splitext(a.filename)[1].lower()
+        nombre = uuid4().hex + ext
+        a.save(os.path.join(carpeta, nombre))
+        rutas.append(f"uploads/{nombre}")
+    return rutas, None
+
+
+def _limpiar_archivos_guardados(rutas):
+    for ruta in rutas or []:
+        destino = os.path.join(app.static_folder, ruta)
+        try:
+            if os.path.isfile(destino):
+                os.remove(destino)
+        except OSError:
+            pass
 
 
 @app.errorhandler(403)
@@ -252,9 +296,17 @@ def mapa():
         for d in datos.listar_departamentos_bd()
         if datos._normalizar_texto(d["nombre"]) not in ("administracion", "inspectores")
     } or datos.DEPARTAMENTOS
+    cats_todas = datos.listar_categorias_bd()
+    if session["rol"] == "empleado" and session.get("depto"):
+        depto_norm = datos._normalizar_texto(session["depto"])
+        cats_mapa = [c for c in cats_todas if datos._normalizar_texto(c["depto"]) == depto_norm]
+    else:
+        cats_mapa = cats_todas
+    cats_mapa = sorted(cats_mapa, key=lambda c: c["nombre"].lower())
     return render_template("mapa.html", volver=volver, departamentos=deptos_mapa,
-                           contacto=datos.CONTACTO_ALCALDIA, inspectores=lista_inspectores,
-                           estados=datos.ESTADOS_ACTIVIDAD)
+                           categorias=cats_mapa, zonas=datos.listar_zonas_bd(),
+                           contacto=datos.CONTACTO_ALCALDIA,
+                           inspectores=lista_inspectores, estados=datos.ESTADOS_ACTIVIDAD)
 
 
 # ---------------------------------------------------------------------------
@@ -1162,24 +1214,76 @@ def admin_proceso_detalle(slug):
 @app.route("/inspector/nueva", methods=["GET", "POST"])
 @solo_inspector
 def inspector_nueva():
+    categorias = sorted(datos.listar_categorias_bd(), key=lambda c: (c["depto"].lower(), c["nombre"].lower()))
+    zonas = datos.listar_zonas_bd()
+    emergencias = [
+        {"id": e["id"], "tipo": e["tipo"], "nombre_evento": e["nombre_evento"]}
+        for e in datos.listar_emergencias_bd()
+    ]
+    errores = []
+    valores = {
+        "es_emergencia": "no",
+        "id_emergencia": "",
+        "emergencia_nombre": "",
+        "id_categoria": "",
+        "id_departamento": "",
+        "depto_nombre": "",
+        "id_zona": "",
+        "zona_nombre": request.args.get("zona", "").strip(),
+        "lat": request.args.get("lat", "").strip(),
+        "lng": request.args.get("lng", "").strip(),
+        "referencia": "",
+        "descripcion": "",
+    }
     if request.method == "POST":
         f = request.form
-        coords, tipo = _coordenadas(f), f.get("tipo", "")
-        zona, detalles = f.get("zona", "").strip(), f.get("detalles", "").strip()
-        foto, error = _guardar_foto(request.files.get("foto"))
-        if error:
-            flash(error, "error")
-        elif not (coords and datos.tipo_a_depto(tipo) and zona and detalles and f.get("fecha")
-                  and f.get("prioridad") in datos.PRIORIDADES):
-            flash("Complete tipo, prioridad, zona, fecha y detalles, y toque el mapa para marcar el punto.", "error")
+        cat_sel = next((c for c in categorias if c["id"] == f.get("id_categoria", "").strip()), None)
+        valores = {
+            "es_emergencia": f.get("es_emergencia", "no").strip().lower(),
+            "id_emergencia": f.get("id_emergencia", "").strip(),
+            "emergencia_nombre": f.get("emergencia_nombre", "").strip(),
+            "id_categoria": f.get("id_categoria", "").strip(),
+            "id_departamento": cat_sel["depto_id"] if cat_sel else "",
+            "depto_nombre": cat_sel["depto"] if cat_sel else "",
+            "id_zona": f.get("id_zona", "").strip(),
+            "zona_nombre": f.get("zona_nombre", "").strip(),
+            "lat": f.get("lat", "").strip(),
+            "lng": f.get("lng", "").strip(),
+            "referencia": f.get("referencia", "").strip(),
+            "descripcion": f.get("descripcion", "").strip(),
+        }
+        rutas_fotos, err_foto = _guardar_fotos_multiples(request.files.getlist("fotos"))
+        if err_foto:
+            errores = [err_foto]
         else:
-            inc = datos.crear_incidencia({"tipo": tipo, "depto": datos.tipo_a_depto(tipo), "prioridad": f["prioridad"],
-                                          "zona": zona, "fecha": f["fecha"], "detalles": detalles, "foto": foto,
-                                          "lat": coords[0], "lng": coords[1]}, session["nombre"])
-            flash(f"Incidencia {inc['id']} reportada. Ya aparece en el mapa.", "ok")
-            return redirect(url_for("mapa"))
-    return render_template("inspector_nueva.html", departamentos=datos.DEPARTAMENTOS, prioridades=datos.PRIORIDADES,
-                           hoy=datos.hoy(), pre=request.args)
+            creada, errores = datos.crear_incidencia_directa_bd(
+                session["uid"],
+                valores["es_emergencia"],
+                valores["id_emergencia"],
+                valores["id_categoria"],
+                valores["id_zona"],
+                valores["lat"],
+                valores["lng"],
+                valores["referencia"],
+                valores["descripcion"],
+                rutas_fotos,
+            )
+            if creada:
+                flash(
+                    f"Incidencia {creada['id']} registrada (Actividad {creada['id_actividad']} · {len(creada['fotos'])} foto(s)). Ya aparece en el mapa.",
+                    "ok",
+                )
+                return redirect(url_for("mapa"))
+            _limpiar_archivos_guardados(rutas_fotos)
+
+    return render_template(
+        "inspector_nueva.html",
+        categorias=categorias,
+        zonas=zonas,
+        emergencias=emergencias,
+        valores=valores,
+        errores=errores,
+    )
 
 
 @app.route("/inspector/rutas")
@@ -1188,32 +1292,161 @@ def inspector_nueva():
 def inspector_rutas(modo="pendientes"):
     if modo not in ("pendientes", "terminadas"):
         abort(404)
-    lista = datos.listar_rutas(session["uid"], "Terminada" if modo == "terminadas" else "Pendiente")
-    return render_template("inspector_rutas.html", lista=sorted(lista, key=lambda r: r["fecha"]), modo=modo)
+    pendientes = datos.listar_rutas_inspector_bd(session["uid"], terminadas=False)
+    terminadas = datos.listar_rutas_inspector_bd(session["uid"], terminadas=True)
+    lista = terminadas if modo == "terminadas" else pendientes
+    return render_template(
+        "inspector_rutas.html",
+        lista=lista,
+        modo=modo,
+        n_pendientes=len(pendientes),
+        n_terminadas=len(terminadas),
+    )
 
 
 @app.route("/inspector/ruta/<rid>/visita", methods=["GET", "POST"])
 @solo_inspector
 def inspector_visita(rid):
-    ruta = datos.obtener_ruta(rid)
-    if not ruta or ruta["estado"] != "Pendiente":
-        abort(404)
-    if ruta["inspector_id"] != session["uid"]:
+    ruta = datos.obtener_ruta_asignada_bd(rid) or abort(404)
+    if ruta["id_inspector"] != session["uid"]:
         abort(403)
-    es_auditoria = ruta["tipo"] == "Auditoría" and ruta["incidencia"]
+    if ruta["estado"] != "Asignada":
+        abort(404)
+
+    if ruta["tipo_ruta"].upper() == "PROTOCOLO":
+        errores = []
+        valores = {"lat": "", "lng": "", "descripcion": ""}
+        if request.method == "POST":
+            valores = {
+                "lat": request.form.get("lat", "").strip(),
+                "lng": request.form.get("lng", "").strip(),
+                "descripcion": request.form.get("descripcion", "").strip(),
+            }
+            rutas_fotos, err_foto = _guardar_fotos_multiples(request.files.getlist("fotos"))
+            if err_foto:
+                errores = [err_foto]
+            else:
+                creada, errores = datos.completar_ruta_protocolo_bd(
+                    rid,
+                    session["uid"],
+                    valores["lat"],
+                    valores["lng"],
+                    valores["descripcion"],
+                    rutas_fotos,
+                )
+                if creada:
+                    flash(
+                        f"Ruta {rid} completada ({creada['id']} · {len(creada['fotos'])} foto(s)).",
+                        "ok",
+                    )
+                    return redirect(url_for("inspector_rutas", modo="terminadas"))
+                _limpiar_archivos_guardados(rutas_fotos)
+        return render_template(
+            "inspector_completar_protocolo.html",
+            r=ruta,
+            valores=valores,
+            errores=errores,
+        )
+
+    denuncia = datos.obtener_denuncia_bd(ruta["id_denuncia"]) or abort(404)
+    emergencias_lista = [
+        {"id": e["id"], "tipo": e["tipo"], "nombre_evento": e["nombre_evento"]}
+        for e in datos.listar_emergencias_bd()
+    ]
+    errores = []
+    valores = {
+        "es_emergencia": "no",
+        "id_emergencia": "",
+        "emergencia_nombre": "",
+        "referencia": "",
+        "descripcion": "",
+    }
     if request.method == "POST":
-        resultado = request.form.get("resultado", "").strip()
-        completo = request.form.get("completo")
-        foto, error = _guardar_foto(request.files.get("foto"))
-        if error:
-            flash(error, "error")
-        elif len(resultado) < 5 or (es_auditoria and completo not in ("si", "no")):
-            flash("Describa el resultado de la visita" + (" e indique si el trabajo quedó completo." if es_auditoria else "."), "error")
+        valores = {
+            "es_emergencia": request.form.get("es_emergencia", "no").strip().lower(),
+            "id_emergencia": request.form.get("id_emergencia", "").strip(),
+            "emergencia_nombre": request.form.get("emergencia_nombre", "").strip(),
+            "referencia": request.form.get("referencia", "").strip(),
+            "descripcion": request.form.get("descripcion", "").strip(),
+        }
+        rutas_fotos, err_foto = _guardar_fotos_multiples(request.files.getlist("fotos"))
+        if err_foto:
+            errores = [err_foto]
         else:
-            datos.completar_ruta(rid, resultado, session["nombre"], foto, completo == "si")
-            flash("Visita registrada. Gracias.", "ok")
-            return redirect(url_for("inspector_rutas"))
-    return render_template("inspector_visita.html", r=ruta, es_auditoria=es_auditoria)
+            creada, errores = datos.completar_ruta_denuncia_bd(
+                rid,
+                session["uid"],
+                valores["es_emergencia"],
+                valores["id_emergencia"],
+                valores["referencia"],
+                valores["descripcion"],
+                rutas_fotos,
+            )
+            if creada:
+                flash(
+                    f"Incidencia {creada['id']} registrada ({len(creada['fotos'])} foto(s)). "
+                    f"La ruta {rid} pasó a estado 'Completado'.",
+                    "ok",
+                )
+                return redirect(url_for("inspector_rutas", modo="terminadas"))
+            _limpiar_archivos_guardados(rutas_fotos)
+
+    return render_template(
+        "inspector_completar_denuncia.html",
+        r=ruta,
+        denuncia=denuncia,
+        emergencias=emergencias_lista,
+        valores=valores,
+        errores=errores,
+    )
+
+
+@app.route("/inspector/actividad/<aid>/auditoria", methods=["GET", "POST"])
+@solo_inspector
+def inspector_auditoria(aid):
+    """
+    Permite a cualquier inspector registrar una auditoría (AUD-2026-000XXX)
+    y sus fotos (AFT-2026-000XXX) sobre una actividad que ya tenga al menos
+    una orden de trabajo.
+    """
+    act = datos.obtener_actividad_completa_bd(aid) or abort(404)
+    if not act["ordenes"]:
+        flash("Solo se puede realizar una auditoría cuando la actividad ya tiene una orden de trabajo.", "error")
+        return redirect(url_for("actividad_detalle", aid=aid))
+
+    errores = []
+    valores = {"estado": "Terminado", "observacion": ""}
+    if request.method == "POST":
+        valores = {
+            "estado": request.form.get("estado", "").strip(),
+            "observacion": request.form.get("observacion", "").strip(),
+        }
+        rutas_fotos, err_foto = _guardar_fotos_multiples(request.files.getlist("fotos"))
+        if err_foto:
+            errores = [err_foto]
+        else:
+            creada, errores = datos.crear_auditoria_bd(
+                aid,
+                session["uid"],
+                valores["estado"],
+                valores["observacion"],
+                rutas_fotos,
+            )
+            if creada:
+                flash(
+                    f"Auditoría {creada['id']} registrada ({len(creada['fotos'])} foto(s)). "
+                    f"La actividad {aid} y sus reportes pasaron a estado '{creada['estado']}'.",
+                    "ok",
+                )
+                return redirect(url_for("actividad_detalle", aid=aid))
+            _limpiar_archivos_guardados(rutas_fotos)
+
+    return render_template(
+        "inspector_auditoria.html",
+        a=act,
+        valores=valores,
+        errores=errores,
+    )
 
 
 # ===========================================================================
@@ -1270,11 +1503,71 @@ def empleado_formulario(iid, accion):
     return render_template("empleado_formulario.html", i=inc, accion=accion, hoy=datos.hoy())
 
 
+@app.route("/empleado/actividad/<aid>/orden-trabajo", methods=["GET", "POST"])
+@solo_empleado
+def empleado_orden_trabajo(aid):
+    act = datos.obtener_actividad_completa_bd(aid) or abort(404)
+    if datos._normalizar_texto(act["depto"]) != datos._normalizar_texto(session.get("depto")):
+        abort(403)
+
+    errores = []
+    valores = {"id_cuadrilla": "", "cuadrilla_nombre": "", "instrucciones": "", "descripcion": ""}
+    materiales_previos = []
+
+    if request.method == "POST":
+        f = request.form
+        valores = {
+            "id_cuadrilla": f.get("id_cuadrilla", "").strip(),
+            "cuadrilla_nombre": f.get("cuadrilla_nombre", "").strip(),
+            "instrucciones": f.get("instrucciones", "").strip(),
+            "descripcion": f.get("descripcion", "").strip(),
+        }
+        mat_ids = f.getlist("material_id")
+        mat_cants = f.getlist("material_cantidad")
+        pares = list(zip(mat_ids, mat_cants))
+        for mid, mcant in pares:
+            try:
+                c_int = int(mcant)
+            except ValueError:
+                c_int = 0
+            if mid.strip() and c_int > 0:
+                materiales_previos.append({"id": mid.strip(), "cantidad": c_int})
+
+        creada, errores = datos.crear_orden_trabajo_bd(
+            aid,
+            session["uid"],
+            session.get("depto_id"),
+            valores["id_cuadrilla"],
+            valores["instrucciones"],
+            valores["descripcion"],
+            pares,
+        )
+        if creada:
+            flash(
+                f"Orden de trabajo {creada['id']} creada ({len(creada['materiales'])} material(es)). "
+                f"La actividad {aid} pasó a estado 'En proceso' y se notificó al inspector.",
+                "ok",
+            )
+            return redirect(url_for("actividad_detalle", aid=aid))
+
+    return render_template(
+        "empleado_orden_trabajo.html",
+        a=act,
+        cuadrillas=datos.listar_cuadrillas_bd(),
+        inventario=datos.listar_inventario_bd(),
+        valores=valores,
+        materiales_previos=materiales_previos,
+        errores=errores,
+    )
+
+
 @app.route("/empleado/registros")
 @solo_empleado
 def empleado_registros():
-    return render_template("empleado_registros.html", actividades=datos.actividades_de_depto(session["depto"]),
-                           contras=datos.contrarreportes_de_depto(session["depto"]), obtener=datos.obtener_incidencia)
+    return render_template(
+        "empleado_registros.html",
+        ordenes=datos.listar_ordenes_depto_bd(session.get("depto_id")),
+    )
 
 
 if __name__ == "__main__":

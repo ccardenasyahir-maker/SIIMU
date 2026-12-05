@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+{% block titulo %} - Orden de trabajo ({{ a.id }}){% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Orden de trabajo · {{ sesion.depto }}{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('actividad_detalle', aid=a.id) }}">← Volver al expediente</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card" style="border-top-color: {{ a.color }}">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">{{ sesion.depto }} · Orden de trabajo</span>
+                <h2>Crear orden de trabajo para {{ a.id }}</h2>
+                <p>Al guardar se creará en <code>dbo.Orden_trabajo</code> con estado <strong>En proceso</strong>, se actualizará el estado en Actividad, Incidencias y Denuncias, y se notificará al inspector.</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">Orden: ODT-2026-000XXX</span>
+                <span class="proc-tabla">Materiales: MUS-2026-000XXX</span>
+                <span class="admin-pill">Estado: En proceso</span>
+            </div>
+        </div>
+
+        <div class="resumen" style="margin-bottom:18px; display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px 18px; font-size:.88rem;">
+            <div><small style="color:var(--gris);display:block">ID Actividad</small><span class="proc-tabla">{{ a.id }}</span></div>
+            <div><small style="color:var(--gris);display:block">Encargado</small><strong>{{ sesion.nombre }}</strong> <span class="proc-tabla">{{ sesion.uid }}</span></div>
+            <div><small style="color:var(--gris);display:block">Categoría / Zona</small><strong>{{ a.categoria }}</strong> · {{ a.zona }}</div>
+            <div><small style="color:var(--gris);display:block">Fecha de creación</small><strong>Automática al enviar</strong></div>
+        </div>
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" id="form-orden" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">1. Datos de la orden de trabajo (dbo.Orden_trabajo)</h3>
+                <div class="form-grid-2">
+                    <label class="campo-full" for="buscar-cuadrilla">
+                        Cuadrilla asignada
+                        <div class="combo-wrap">
+                            <input id="buscar-cuadrilla" name="cuadrilla_nombre" type="text"
+                                   value="{{ valores.cuadrilla_nombre }}" placeholder="Escriba el nombre de la cuadrilla..."
+                                   autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                                   data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                            <input id="id_cuadrilla" name="id_cuadrilla" type="hidden" value="{{ valores.id_cuadrilla }}">
+                            <div class="combo-lista" id="lista-cuadrillas" hidden></div>
+                        </div>
+                        <span class="combo-id-sel {{ 'ok' if valores.id_cuadrilla else '' }}" id="badge-id-cuadrilla">
+                            ID cuadrilla: <code>{{ valores.id_cuadrilla or 'Sin seleccionar' }}</code>
+                        </span>
+                    </label>
+
+                    <label class="campo-full" for="instrucciones">
+                        Instrucciones para la cuadrilla
+                        <textarea id="instrucciones" name="instrucciones" rows="3"
+                                  placeholder="Indique los pasos técnicos y medidas a ejecutar en sitio..."
+                                  style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.instrucciones }}</textarea>
+                    </label>
+
+                    <label class="campo-full" for="descripcion">
+                        Descripción del trabajo
+                        <textarea id="descripcion" name="descripcion" rows="3"
+                                  placeholder="Detalle el alcance del trabajo a realizar..."
+                                  style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.descripcion }}</textarea>
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">2. Materiales a utilizar (dbo.Materiales_Usados · opcional)</h3>
+                <p class="nota" style="margin:0 0 12px">Seleccione un material del inventario, revise su presentación y unidad, indique la cantidad entera y agréguelo a la lista. Puede agregar varios materiales o dejar la lista vacía.</p>
+
+                <div class="mat-builder">
+                    <label for="sel-material">
+                        Material (Inventario)
+                        <select id="sel-material">
+                            <option value="">Seleccione un material</option>
+                            {% for m in inventario %}
+                            <option value="{{ m.id }}" data-nombre="{{ m.nombre }}" data-pres="{{ m.presentacion }}" data-unidad="{{ m.unidad }}">
+                                {{ m.nombre }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label for="mat-pres">
+                        Presentación
+                        <input id="mat-pres" type="text" value="-" readonly>
+                    </label>
+                    <label for="mat-unidad">
+                        Unidad
+                        <input id="mat-unidad" type="text" value="-" readonly>
+                    </label>
+                    <label for="mat-cantidad">
+                        Cantidad (entero)
+                        <input id="mat-cantidad" type="number" min="1" step="1" inputmode="numeric" placeholder="Ej. 4" autocomplete="off">
+                    </label>
+                    <button type="button" class="btn" id="btn-agregar-mat" style="height:38px; padding:0 16px; border-radius:10px; font-size:.86rem">+ Agregar</button>
+                </div>
+
+                <div class="mat-total-preview" id="mat-total-preview" hidden></div>
+
+                <div class="tabla-limpia">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Material</th>
+                                <th>Presentación</th>
+                                <th>Cantidad</th>
+                                <th>Total a usar</th>
+                                <th style="width:95px">Acción</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-materiales">
+                            <tr id="fila-mat-vacia"><td colspan="5" class="vacio">Sin materiales agregados (opcional).</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">Guardar orden de trabajo</button>
+                <a class="btn btn-gris" href="{{ url_for('actividad_detalle', aid=a.id) }}">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</section>
+
+<script>
+const CUADRILLAS_BD = {{ cuadrillas|tojson }};
+const MATERIALES_PREVIOS = {{ materiales_previos|tojson }};
+
+function normTxt(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+// Buscador autocompletable de Cuadrillas
+const inpCua = document.getElementById("buscar-cuadrilla");
+const hidCua = document.getElementById("id_cuadrilla");
+const listaCua = document.getElementById("lista-cuadrillas");
+const badgeCua = document.getElementById("badge-id-cuadrilla");
+
+function setBadgeCua(val) {
+    badgeCua.classList.toggle("ok", Boolean(val));
+    badgeCua.innerHTML = `ID cuadrilla: <code>${val || "Sin seleccionar"}</code>`;
+}
+function elegirCua(c) {
+    inpCua.value = c.nombre;
+    hidCua.value = c.id;
+    setBadgeCua(c.id);
+    listaCua.hidden = true;
+}
+function renderCua() {
+    const q = normTxt(inpCua.value);
+    const matches = CUADRILLAS_BD.filter((c) => !q || normTxt(c.nombre).includes(q) || normTxt(c.id).includes(q));
+    listaCua.innerHTML = "";
+    if (!matches.length) {
+        const d = document.createElement("div");
+        d.className = "combo-vacio";
+        d.textContent = "No se encontraron cuadrillas con ese nombre.";
+        listaCua.appendChild(d);
+    } else {
+        matches.slice(0, 15).forEach((c) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "combo-opcion";
+            const strong = document.createElement("strong");
+            strong.textContent = c.nombre;
+            const small = document.createElement("small");
+            small.textContent = c.id;
+            btn.append(strong, small);
+            btn.addEventListener("mousedown", (ev) => { ev.preventDefault(); elegirCua(c); });
+            listaCua.appendChild(btn);
+        });
+    }
+    listaCua.hidden = false;
+}
+inpCua.addEventListener("focus", renderCua);
+inpCua.addEventListener("input", () => {
+    const exacto = CUADRILLAS_BD.find((c) => normTxt(c.nombre) === normTxt(inpCua.value));
+    if (exacto) { hidCua.value = exacto.id; setBadgeCua(exacto.id); }
+    else { hidCua.value = ""; setBadgeCua(""); }
+    renderCua();
+});
+inpCua.addEventListener("blur", () => setTimeout(() => { listaCua.hidden = true; }, 120));
+
+// Constructor dinámico de Materiales usados con cálculo automático
+const selMat = document.getElementById("sel-material");
+const inpPres = document.getElementById("mat-pres");
+const inpUnid = document.getElementById("mat-unidad");
+const inpCant = document.getElementById("mat-cantidad");
+const previewTotal = document.getElementById("mat-total-preview");
+const btnAgregar = document.getElementById("btn-agregar-mat");
+const tbodyMat = document.getElementById("tbody-materiales");
+const filaMatVacia = document.getElementById("fila-mat-vacia");
+
+const seleccionados = new Map();
+
+function actualizarVistaMaterial() {
+    const opt = selMat.options[selMat.selectedIndex];
+    if (!selMat.value || !opt) {
+        inpPres.value = "-";
+        inpUnid.value = "-";
+        previewTotal.hidden = true;
+        return;
+    }
+    const pres = parseFloat(opt.dataset.pres || "0");
+    const unid = opt.dataset.unidad || "";
+    inpPres.value = pres.toFixed(2);
+    inpUnid.value = unid;
+
+    const cant = parseInt(inpCant.value, 10);
+    if (!isNaN(cant) && cant > 0) {
+        const total = (pres * cant).toFixed(2);
+        previewTotal.textContent = `Cálculo total: ${cant} × ${pres.toFixed(2)} ${unid} = ${total} ${unid}`;
+        previewTotal.hidden = false;
+    } else {
+        previewTotal.hidden = true;
+    }
+}
+
+function renderizarTablaMateriales() {
+    tbodyMat.querySelectorAll("tr[data-mat-id]").forEach((tr) => tr.remove());
+    filaMatVacia.hidden = seleccionados.size > 0;
+
+    seleccionados.forEach((m) => {
+        const tr = document.createElement("tr");
+        tr.dataset.matId = m.id;
+        const total = (m.pres * m.cantidad).toFixed(2);
+        tr.innerHTML = `
+            <td><strong>${m.nombre}</strong><br><small class="proc-tabla">${m.id}</small>
+                <input type="hidden" name="material_id" value="${m.id}">
+                <input type="hidden" name="material_cantidad" value="${m.cantidad}">
+            </td>
+            <td>${m.pres.toFixed(2)} ${m.unidad}</td>
+            <td><strong>${m.cantidad}</strong></td>
+            <td><strong>${total} ${m.unidad}</strong></td>
+            <td><button type="button" class="btn-quitar">Quitar</button></td>
+        `;
+        tr.querySelector(".btn-quitar").addEventListener("click", () => {
+            seleccionados.delete(m.id);
+            renderizarTablaMateriales();
+        });
+        tbodyMat.appendChild(tr);
+    });
+}
+
+selMat.addEventListener("change", actualizarVistaMaterial);
+inpCant.addEventListener("input", actualizarVistaMaterial);
+
+btnAgregar.addEventListener("click", () => {
+    const opt = selMat.options[selMat.selectedIndex];
+    if (!selMat.value || !opt) {
+        alert("Seleccione un material del inventario.");
+        return;
+    }
+    const cant = parseInt(inpCant.value, 10);
+    if (isNaN(cant) || cant <= 0 || String(cant) !== inpCant.value.trim()) {
+        alert("Ingrese una cantidad entera positiva (ej. 1, 2, 5).");
+        return;
+    }
+    const id = selMat.value;
+    const pres = parseFloat(opt.dataset.pres || "0");
+    const unidad = opt.dataset.unidad || "";
+    const nombre = opt.dataset.nombre || opt.textContent.trim();
+
+    if (seleccionados.has(id)) {
+        seleccionados.get(id).cantidad += cant;
+    } else {
+        seleccionados.set(id, { id, nombre, pres, unidad, cantidad: cant });
+    }
+    selMat.value = "";
+    inpCant.value = "";
+    actualizarVistaMaterial();
+    renderizarTablaMateriales();
+});
+
+// Restaurar materiales si hubo error de validación en POST
+MATERIALES_PREVIOS.forEach((mp) => {
+    const opt = Array.from(selMat.options).find((o) => o.value === mp.id);
+    if (opt && mp.cantidad > 0) {
+        seleccionados.set(mp.id, {
+            id: mp.id,
+            nombre: opt.dataset.nombre,
+            pres: parseFloat(opt.dataset.pres || "0"),
+            unidad: opt.dataset.unidad || "",
+            cantidad: mp.cantidad,
+        });
+    }
+});
+renderizarTablaMateriales();
+</script>
+{% endblock %}

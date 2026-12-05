@@ -6,6 +6,7 @@ y validación estricta de roles por cada apartado de SIIMU.
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
+import io
 import os
 import unittest
 from unittest.mock import patch
@@ -110,9 +111,18 @@ def crear_estado_bd_prueba():
         "actividades": actividades,
         "denuncias": denuncias,
         "incidencias": [],
+        "incidencias_fotos": [],
         "ordenes": [],
+        "materiales_usados": [],
+        "inventario": [
+            ("INV-2026-000001", "Cemento Portland gris", Decimal("50.00"), "KG"),
+            ("INV-2026-000002", "Mezcla asfáltica en frío", Decimal("1.00"), "M3"),
+        ],
         "auditorias": [],
+        "auditorias_fotos": [],
         "rutas_bd": [],
+        "rutas_completas": [],
+        "rutas_completas_fotos": [],
     }
 
 
@@ -256,9 +266,13 @@ class CursorFalso:
             est, aid = params
             self.estado["denuncias"] = [d[:-1] + (est,) if d[2] == aid else d for d in self.estado["denuncias"]]
             self._resultados = []
-        elif "update dbo.incidencias set estado = ? where id_actividad = ?" in q:
-            self._resultados = []
+        # Quitar update incidencias duplicado viejo: manejado arriba con estado real
         elif "update dbo.orden_trabajo set estado = ? where id_actividad = ?" in q:
+            est, aid = params
+            self.estado["ordenes"] = [
+                o[:7] + (est,) if o[1] == aid else o
+                for o in self.estado["ordenes"]
+            ]
             self._resultados = []
         elif "update dbo.auditorias set estado = ? where id_actividad = ?" in q:
             self._resultados = []
@@ -318,6 +332,39 @@ class CursorFalso:
             aid = params[0]
             self.estado["actividades"] = [(a[0], a[1], "Asignada") if a[0] == aid else a for a in self.estado["actividades"]]
             self._resultados = []
+        elif "from dbo.asignar_rutas as ar" in q and "where ar.id_inspector = ? and ar.estado = 'asignada'" in q:
+            iid = params[0]
+            zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
+            self._resultados = [
+                (r[0], r[3], zonas_map.get(r[5], ""), r[10])
+                for r in sorted(self.estado["rutas_bd"], key=lambda x: (x[10], x[0]), reverse=True)
+                if r[1] == iid and r[11] == "Asignada"
+            ]
+        elif "from dbo.asignar_rutas as ar" in q and "where ar.id_inspector = ? and ar.estado = ?" in q:
+            iid, est = params
+            zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
+            dens = {d[0]: d for d in self.estado["denuncias"]}
+            cats = {c[0]: c for c in self.estado["categorias"]}
+            self._resultados = []
+            for r in self.estado["rutas_bd"]:
+                if r[1] == iid and r[11] == est:
+                    dn = dens.get(r[4]) if r[4] else None
+                    cat = cats.get(dn[3]) if dn else None
+                    self._resultados.append((
+                        r[0], r[3], r[1], r[4], r[5], zonas_map.get(r[5], "-"),
+                        r[6], r[7], r[8], r[9], r[10], r[11],
+                        dn[2] if dn else None,
+                        cat[1] if cat else None,
+                        DEPARTAMENTOS_SQL.get(dn[5]) if dn else None,
+                        dn[11] if dn else None,
+                    ))
+        elif "from dbo.asignar_rutas as ar" in q and "where ar.id = ?" in q:
+            rid = params[0]
+            zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
+            r = next((x for x in self.estado["rutas_bd"] if x[0] == rid), None)
+            self._resultados = [
+                (r[0], r[3], r[1], r[2], r[4], r[5], zonas_map.get(r[5], "-"), r[6], r[7], r[8], r[9], r[10], r[11])
+            ] if r else []
         elif "from dbo.asignar_rutas as ar" in q:
             zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
             self._resultados = []
@@ -328,22 +375,45 @@ class CursorFalso:
                     r[0], r[3], r[1], f"{ui[2]} {ui[3]}", r[2], f"{ua[2]} {ua[3]}",
                     r[4], r[5], zonas_map.get(r[5], "-"), r[8], r[9], r[10], r[11],
                 ))
+        elif "from dbo.actividad as a" in q and "where a.id = ?" in q:
+            aid = params[0]
+            cats = {c[0]: c for c in self.estado["categorias"]}
+            a = next((x for x in self.estado["actividades"] if x[0] == aid), None)
+            if not a:
+                self._resultados = []
+            else:
+                incs = [i for i in self.estado["incidencias"] if i[3] == aid]
+                dens = [d for d in self.estado["denuncias"] if d[2] == aid]
+                dep = cats[incs[-1][5]][3] if incs else (cats[dens[-1][3]][3] if dens else None)
+                self._resultados = [(aid, dep)]
         elif "from dbo.actividad as a" in q and "outer apply" in q:
             cats = {c[0]: c for c in self.estado["categorias"]}
             zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
             self._resultados = []
             for a in sorted(self.estado["actividades"], key=lambda x: (x[1], x[0]), reverse=True):
+                incs = [i for i in self.estado["incidencias"] if i[3] == a[0]]
                 dens = [d for d in self.estado["denuncias"] if d[2] == a[0]]
-                if not dens:
+                if not incs and not dens:
                     continue
-                d0 = dens[-1]
-                cat = cats[d0[3]]
+                if incs:
+                    i0 = incs[-1]
+                    cat = cats[i0[5]]
+                    lat, lng, zid, desc, ref = i0[7], i0[8], i0[6], i0[10] or "", i0[9] or ""
+                    ui = usuarios_por_id.get(i0[1])
+                    insp_nom = f"{ui[2]} {ui[3]}" if ui else ""
+                else:
+                    d0 = dens[-1]
+                    cat = cats[d0[3]]
+                    lat, lng, zid, desc, ref = d0[8], d0[9], d0[4], d0[11] or "", d0[10] or ""
+                    insp_nom = ""
                 dep_id = cat[3]
+                ords = [o for o in self.estado["ordenes"] if o[1] == a[0]]
+                auds = [au for au in self.estado["auditorias"] if au[2] == a[0]]
                 self._resultados.append((
-                    a[0], a[1], a[2], d0[8], d0[9],
+                    a[0], a[1], a[2], lat, lng,
                     cat[0], cat[1], cat[2], dep_id, DEPARTAMENTOS_SQL[dep_id], COLORES_DEPTO_SQL[dep_id],
-                    zonas_map.get(d0[4], "Sin zona"), d0[11] or "", d0[10] or "", "",
-                    len(dens), 0, 0, 0,
+                    zonas_map.get(zid, "Sin zona"), desc, ref, insp_nom,
+                    len(dens), len(incs), len(ords), len(auds),
                 ))
         elif "from dbo.denuncias as dn" in q and "where dn.id_actividad = ?" in q:
             aid = params[0]
@@ -359,11 +429,219 @@ class CursorFalso:
                         zonas_map[d[4]], d[6], d[7], d[8], d[9], d[10], d[11], d[12],
                     ))
         elif "from dbo.incidencias as i" in q and "where i.id_actividad = ?" in q:
+            aid = params[0]
+            cats = {c[0]: c for c in self.estado["categorias"]}
+            zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
+            emrs = {e[0]: e[2] for e in self.estado["emergencias"]}
             self._resultados = []
+            for i in self.estado["incidencias"]:
+                if i[3] == aid:
+                    cat = cats[i[5]]
+                    dep_id = cat[3]
+                    ui = usuarios_por_id.get(i[1])
+                    insp_nom = f"{ui[2]} {ui[3]}" if ui else ""
+                    self._resultados.append((
+                        i[0], i[12], cat[1], cat[2], dep_id, DEPARTAMENTOS_SQL[dep_id], COLORES_DEPTO_SQL[dep_id],
+                        zonas_map.get(i[6], "Sin zona"), insp_nom, emrs.get(i[2], "-"),
+                        i[7], i[8], i[9], i[10], i[11],
+                    ))
+        elif "from dbo.incidencias_fotos as f" in q and "where i.id_actividad = ?" in q:
+            aid = params[0]
+            incs = {i[0] for i in self.estado["incidencias"] if i[3] == aid}
+            self._resultados = [(f[1], f[2]) for f in self.estado["incidencias_fotos"] if f[1] in incs]
         elif "from dbo.orden_trabajo as ot" in q and "where ot.id_actividad = ?" in q:
+            aid = params[0]
+            cuas = {c[0]: c[1] for c in self.estado["cuadrillas"]}
             self._resultados = []
+            for o in self.estado["ordenes"]:
+                if o[1] == aid:
+                    ue = usuarios_por_id.get(o[3])
+                    enc_nom = f"{ue[2]} {ue[3]}" if ue else ""
+                    self._resultados.append((o[0], o[2], enc_nom, cuas[o[4]], o[5], o[6], o[7]))
+        elif "from dbo.materiales_usados as mu" in q and "where ot.id_actividad = ?" in q:
+            aid = params[0]
+            ords = {o[0] for o in self.estado["ordenes"] if o[1] == aid}
+            invs = {iv[0]: iv for iv in self.estado["inventario"]}
+            self._resultados = [
+                (m[0], m[1], invs[m[2]][1], invs[m[2]][2], invs[m[2]][3], m[3])
+                for m in self.estado["materiales_usados"]
+                if m[1] in ords
+            ]
+        elif "from dbo.materiales_usados as mu" in q and "where mu.id_orden in" in q:
+            ords = set(params)
+            invs = {iv[0]: iv for iv in self.estado["inventario"]}
+            self._resultados = [
+                (m[1], invs[m[2]][1], invs[m[2]][2], invs[m[2]][3], m[3])
+                for m in self.estado["materiales_usados"]
+                if m[1] in ords
+            ]
+        elif "from dbo.orden_trabajo as ot" in q and "where i.id_inspector = ? and ot.estado in ('en proceso', 'trabajando')" in q:
+            iid = params[0]
+            cuas = {c[0]: c[1] for c in self.estado["cuadrillas"]}
+            self._resultados = []
+            for o in self.estado["ordenes"]:
+                if o[7] not in ("En proceso", "Trabajando"):
+                    continue
+                for i in self.estado["incidencias"]:
+                    if i[3] == o[1] and i[1] == iid:
+                        self._resultados.append((o[0], i[0], o[1], cuas[o[4]], o[2], o[7]))
+        elif "from dbo.incidencias as i" in q and "where cat.id_departamento = ?" in q and "not exists" in q:
+            dep_id = params[0]
+            cats = {c[0]: c for c in self.estado["categorias"]}
+            zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
+            acts_con_orden = {o[1] for o in self.estado["ordenes"]}
+            self._resultados = []
+            for i in self.estado["incidencias"]:
+                cat = cats[i[5]]
+                if cat[3] == dep_id and i[3] not in acts_con_orden:
+                    self._resultados.append((i[0], i[3], cat[1], zonas_map.get(i[6], "Sin zona"), i[12]))
+        elif "from dbo.orden_trabajo as ot" in q and "where exists" in q:
+            dep_id = params[0]
+            cats = {c[0]: c for c in self.estado["categorias"]}
+            cuas = {c[0]: c[1] for c in self.estado["cuadrillas"]}
+            acts_depto = {i[3] for i in self.estado["incidencias"] if cats[i[5]][3] == dep_id}
+            acts_depto |= {d[2] for d in self.estado["denuncias"] if cats[d[3]][3] == dep_id}
+            self._resultados = []
+            for o in self.estado["ordenes"]:
+                if o[1] in acts_depto:
+                    ue = usuarios_por_id.get(o[3])
+                    enc_nom = f"{ue[2]} {ue[3]}" if ue else ""
+                    self._resultados.append((o[0], o[1], o[2], enc_nom, cuas[o[4]], o[5], o[6], o[7]))
+        elif "from dbo.inventario order by nombre" in q:
+            self._resultados = sorted(self.estado["inventario"], key=lambda x: x[1])
+        elif "select 1 from dbo.inventario where id = ?" in q:
+            ivid = params[0]
+            self._resultados = [(1,)] if any(iv[0] == ivid for iv in self.estado["inventario"]) else []
+        elif "select id from dbo.orden_trabajo where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(o[0],) for o in self.estado["ordenes"] if o[0].startswith(pref)]
+        elif "select id from dbo.materiales_usados where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(m[0],) for m in self.estado["materiales_usados"] if m[0].startswith(pref)]
+        elif "insert into dbo.orden_trabajo" in q:
+            self.estado["ordenes"].append(tuple(params))
+            self._resultados = []
+        elif "insert into dbo.materiales_usados" in q:
+            self.estado["materiales_usados"].append(tuple(params))
+            self._resultados = []
+        elif "update dbo.incidencias set estado = ? where id_actividad = ?" in q:
+            est, aid = params
+            self.estado["incidencias"] = [
+                i[:11] + (est, i[12]) if i[3] == aid else i
+                for i in self.estado["incidencias"]
+            ]
+            self._resultados = []
+        elif "select count(*) from dbo.orden_trabajo where id_actividad = ?" in q:
+            aid = params[0]
+            self._resultados = [(sum(1 for o in self.estado["ordenes"] if o[1] == aid),)]
+        elif "select id from dbo.auditorias where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(a[0],) for a in self.estado["auditorias"] if a[0].startswith(pref)]
+        elif "select id from dbo.auditorias_fotos where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(f[0],) for f in self.estado["auditorias_fotos"] if f[0].startswith(pref)]
+        elif "insert into dbo.auditorias (" in q:
+            self.estado["auditorias"].append(tuple(params))
+            self._resultados = []
+        elif "insert into dbo.auditorias_fotos" in q:
+            self.estado["auditorias_fotos"].append(tuple(params))
+            self._resultados = []
+        elif "from dbo.auditorias_fotos as f" in q and "where au.id_actividad = ?" in q:
+            aid = params[0]
+            auds = {a[0] for a in self.estado["auditorias"] if a[2] == aid}
+            self._resultados = [(f[1], f[2]) for f in self.estado["auditorias_fotos"] if f[1] in auds]
         elif "from dbo.auditorias as au" in q and "where au.id_actividad = ?" in q:
+            aid = params[0]
             self._resultados = []
+            for a in sorted(self.estado["auditorias"], key=lambda x: (x[1], x[0]), reverse=True):
+                if a[2] == aid:
+                    ui = usuarios_por_id.get(a[3])
+                    insp_nom = f"{ui[2]} {ui[3]}" if ui else ""
+                    self._resultados.append((a[0], a[1], insp_nom, a[4], a[5]))
+        elif "from dbo.auditorias as au" in q and "where au.id_inspector = ?" in q:
+            iid = params[0]
+            self._resultados = [
+                (a[0], a[2], a[1])
+                for a in self.estado["auditorias"]
+                if a[3] == iid and a[4] in ("Pendiente", "Asignada")
+            ]
+        elif "select id, id_inspector, tipo_ruta, estado from dbo.asignar_rutas where id = ?" in q:
+            rid = params[0]
+            r = next((x for x in self.estado["rutas_bd"] if x[0] == rid), None)
+            self._resultados = [(r[0], r[1], r[3], r[11])] if r else []
+        elif "select id, id_inspector, tipo_ruta, id_denuncia, estado from dbo.asignar_rutas where id = ?" in q:
+            rid = params[0]
+            r = next((x for x in self.estado["rutas_bd"] if x[0] == rid), None)
+            self._resultados = [(r[0], r[1], r[3], r[4], r[11])] if r else []
+        elif "select id_actividad, id_departamento, id_categoria, id_zona" in q and "from dbo.denuncias where id = ?" in q:
+            did = params[0]
+            d = next((x for x in self.estado["denuncias"] if x[0] == did), None)
+            self._resultados = [(d[2], d[5], d[3], d[4], d[8], d[9], d[10], d[11])] if d else []
+        elif "select 1 from dbo.emergencias where id = ?" in q:
+            eid = params[0]
+            self._resultados = [(1,)] if any(e[0] == eid for e in self.estado["emergencias"]) else []
+        elif "select id from dbo.rutas_completas where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(x[0],) for x in self.estado["rutas_completas"] if x[0].startswith(pref)]
+        elif "select id from dbo.rutas_completas_fotos where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(x[0],) for x in self.estado["rutas_completas_fotos"] if x[0].startswith(pref)]
+        elif "select id from dbo.incidencias where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(x[0],) for x in self.estado["incidencias"] if x[0].startswith(pref)]
+        elif "select id from dbo.incidencias_fotos where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(x[0],) for x in self.estado["incidencias_fotos"] if x[0].startswith(pref)]
+        elif "insert into dbo.rutas_completas (" in q:
+            self.estado["rutas_completas"].append(tuple(params))
+            self._resultados = []
+        elif "insert into dbo.rutas_completas_fotos" in q:
+            self.estado["rutas_completas_fotos"].append(tuple(params))
+            self._resultados = []
+        elif "insert into dbo.incidencias (" in q:
+            # params: inc_id, iid, emr_id, act, dep, cat, zon, lat, lng, ref, desc, ahora
+            self.estado["incidencias"].append(
+                (params[0], params[1], params[2], params[3], params[4], params[5], params[6],
+                 params[7], params[8], params[9], params[10], "Visitado", params[11])
+            )
+            self._resultados = []
+        elif "insert into dbo.incidencias_fotos" in q:
+            self.estado["incidencias_fotos"].append(tuple(params))
+            self._resultados = []
+        elif "update dbo.asignar_rutas set estado = 'completado' where id = ?" in q:
+            rid = params[0]
+            self.estado["rutas_bd"] = [r[:-1] + ("Completado",) if r[0] == rid else r for r in self.estado["rutas_bd"]]
+            self._resultados = []
+        elif "update dbo.actividad set estado = 'visitado' where id = ?" in q:
+            aid = params[0]
+            self.estado["actividades"] = [(a[0], a[1], "Visitado") if a[0] == aid else a for a in self.estado["actividades"]]
+            self._resultados = []
+        elif "update dbo.denuncias set estado = 'visitado' where id_actividad = ?" in q:
+            aid = params[0]
+            self.estado["denuncias"] = [d[:-1] + ("Visitado",) if d[2] == aid else d for d in self.estado["denuncias"]]
+            self._resultados = []
+        elif "from dbo.rutas_completas as rc" in q and "where rc.id_inspector = ?" in q:
+            iid = params[0]
+            self._resultados = [
+                (rc[0], rc[1], rc[3], rc[4], rc[5], rc[6])
+                for rc in self.estado["rutas_completas"]
+                if rc[2] == iid
+            ]
+        elif "from dbo.rutas_completas_fotos as f" in q and "where rc.id_inspector = ?" in q:
+            iid = params[0]
+            rcs = {rc[0] for rc in self.estado["rutas_completas"] if rc[2] == iid}
+            self._resultados = [(f[1], f[2]) for f in self.estado["rutas_completas_fotos"] if f[1] in rcs]
+        elif "from dbo.incidencias as i" in q and "where i.id_inspector = ?" in q:
+            iid = params[0]
+            self._resultados = [
+                (i[0], i[3], i[10], i[12])
+                for i in self.estado["incidencias"]
+                if i[1] == iid
+            ]
+        elif "from dbo.incidencias_fotos as f" in q and "where i.id_inspector = ?" in q:
+            iid = params[0]
+            incs = {i[0] for i in self.estado["incidencias"] if i[1] == iid}
+            self._resultados = [(f[1], f[2]) for f in self.estado["incidencias_fotos"] if f[1] in incs]
         elif "from dbo.emergencias where tipo = 'maquinaria'" in q:
             self._resultados = [
                 (e[0], e[2], e[5], e[3], e[4])
@@ -494,6 +772,13 @@ class PruebasLoginYRoles(unittest.TestCase):
 
     def tearDown(self):
         self.patcher.stop()
+        # Limpiar cualquier foto temporal creada durante las pruebas
+        for col in ("rutas_completas_fotos", "incidencias_fotos", "auditorias_fotos"):
+            for fila in self.estado_bd.get(col, []):
+                ruta_arch = fila[2]
+                destino = os.path.join(siimu_app.app.static_folder, ruta_arch)
+                if os.path.isfile(destino):
+                    os.remove(destino)
 
     def _login(self, rol, usuario, clave="123456"):
         return self.client.post(
@@ -583,25 +868,33 @@ class PruebasLoginYRoles(unittest.TestCase):
         self.assertEqual(self._login("admin", "mateo.vargas").status_code, 200)
         self.assertEqual(self._login("empleado", "mateo.vargas").status_code, 200)
 
+        # Sembrar una ruta SQL asignada a Mateo Vargas (USR-2026-000008)
+        self.estado_bd["rutas_bd"].append((
+            "RUT-2026-000001", "USR-2026-000008", "USR-2026-000001", "PROTOCOLO",
+            None, "ZON-2026-000001", None, None, "Recorrido Centro",
+            datetime(2026, 12, 6, 9, 0), datetime(2026, 12, 5, 9, 0), "Asignada",
+        ))
+
         # Exitoso en portal inspector
         resp = self._login("inspector", "mateo.vargas")
         self.assertEqual(resp.status_code, 302)
 
-        # Permitidos (R001 pertenece al inspector_id=8, Mateo Vargas) y navbar con bienvenida
+        # Permitidos y navbar con bienvenida + burbuja de notificación
         html_mapa_insp = self.client.get("/mapa").get_data(as_text=True)
         self.assertIn("Bienvenido, Mateo Vargas", html_mapa_insp)
         self.assertIn("Inspector", html_mapa_insp)
-        for ruta in ("/mapa", "/inspector/nueva", "/inspector/rutas", "/inspector/ruta/R001/visita"):
+        self.assertIn("Se asignó la ruta: RUT-2026-000001", html_mapa_insp)
+        for ruta in ("/mapa", "/inspector/nueva", "/inspector/rutas", "/inspector/rutas/terminadas", "/inspector/ruta/RUT-2026-000001/visita"):
             self.assertEqual(self.client.get(ruta).status_code, 200, ruta)
 
         # Bloqueados: admin y empleado
         for ruta in ("/dashboards", "/reportes/1", "/rutas", "/peticiones", "/incidencia/001", "/admin/procesos", "/admin/procesos/usuarios", "/empleado/registros"):
             self.assertEqual(self.client.get(ruta).status_code, 403, ruta)
 
-        # Otro inspector (Camila, id=9) no puede registrar visita de Mateo (R001)
+        # Otro inspector (Camila, USR-2026-000009) no puede inspeccionar ruta de Mateo (RUT-2026-000001)
         self.client.get("/salir")
         self.assertEqual(self._login("inspector", "camila.flores").status_code, 302)
-        self.assertEqual(self.client.get("/inspector/ruta/R001/visita").status_code, 403)
+        self.assertEqual(self.client.get("/inspector/ruta/RUT-2026-000001/visita").status_code, 403)
 
     def test_seis_jefes_de_departamento_en_apartado_empleados(self):
         jefes = [
@@ -1120,6 +1413,365 @@ class PruebasLoginYRoles(unittest.TestCase):
         self._login("inspector", "mateo.vargas")
         self.assertEqual(self.client.get("/rutas/visitas").status_code, 403)
         self.assertEqual(self.client.get("/rutas/protocolo").status_code, 403)
+
+    def test_inspector_protocolo_denuncia_fotos_y_notificaciones(self):
+        # 1. Admin crea una emergencia y asigna 1 ruta DENUNCIA y 1 ruta PROTOCOLO a Mateo Vargas (USR-2026-000008)
+        self.assertEqual(self._login("admin", "carlos.mendoza").status_code, 302)
+        self.client.post("/admin/procesos/emergencias", data={
+            "tipo": "COMUN", "nombre_evento": "Tormenta tropical norte",
+            "fecha_inicio": "2026-06-01T08:00", "fecha_fin": "", "zona_vulnerable_afectada": "Bendeck",
+        })
+        manana = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        self.client.post("/rutas/visitas/DEN-2026-000001/asignar/USR-2026-000008", data={
+            "instrucciones": "Evaluar bache reportado", "fecha_programada": manana,
+        })
+        self.client.post("/rutas/protocolo/asignar/USR-2026-000008", data={
+            "id_zona": "ZON-2026-000001", "fecha_programada": manana, "instrucciones": "Supervisar zona Centro",
+        })
+
+        # 2. Inspector inicia sesión y ve ambas rutas en notificaciones y en pendientes
+        self.client.get("/salir")
+        self.assertEqual(self._login("inspector", "mateo.vargas").status_code, 302)
+        html_pend = self.client.get("/inspector/rutas").get_data(as_text=True)
+        self.assertIn("Se asignó la ruta: RUT-2026-000001", html_pend)
+        self.assertIn("Se asignó la ruta: RUT-2026-000002", html_pend)
+        self.assertIn("Inspeccionar", html_pend)
+
+        # 3. Completar ruta PROTOCOLO (RUT-2026-000002) con 2 fotos -> RCP-2026-000001 + RCF-2026-000001/000002
+        r_prot = self.client.post(
+            "/inspector/ruta/RUT-2026-000002/visita",
+            data={
+                "lat": "15.401900",
+                "lng": "-87.795800",
+                "descripcion": "Recorrido completo sin novedades graves",
+                "fotos": [
+                    (io.BytesIO(b"fake-jpg-1"), "evidencia1.jpg"),
+                    (io.BytesIO(b"fake-jpg-2"), "evidencia2.png"),
+                ],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(r_prot.status_code, 302)
+        self.assertEqual(self.estado_bd["rutas_completas"][-1][0], "RCP-2026-000001")
+        self.assertEqual(len(self.estado_bd["rutas_completas_fotos"]), 2)
+        self.assertEqual(self.estado_bd["rutas_completas_fotos"][0][0], "RCF-2026-000001")
+        self.assertEqual(self.estado_bd["rutas_completas_fotos"][1][0], "RCF-2026-000002")
+        self.assertEqual(self.estado_bd["rutas_bd"][1][11], "Completado")
+
+        # 4. Completar ruta DENUNCIA (RUT-2026-000001) marcando emergencia=Sí, heredando referencia/descripción y subiendo 2 fotos
+        html_den_form = self.client.get("/inspector/ruta/RUT-2026-000001/visita").get_data(as_text=True)
+        self.assertIn("Obras Públicas", html_den_form)
+        self.assertIn("Bache", html_den_form)
+        self.assertIn("Bendeck", html_den_form)
+
+        # Si marca es_emergencia=si sin elegir emergencia, rechaza
+        r_emr_mal = self.client.post("/inspector/ruta/RUT-2026-000001/visita", data={
+            "es_emergencia": "si", "id_emergencia": "", "referencia": "", "descripcion": "",
+        })
+        self.assertEqual(r_emr_mal.status_code, 200)
+        self.assertIn("busque y elija el nombre de la emergencia", r_emr_mal.get_data(as_text=True))
+
+        # Envío válido heredando referencia y descripción de DEN-2026-000001 + 2 fotos -> INC-2026-000001 + IFT-2026-000001/000002
+        r_den = self.client.post(
+            "/inspector/ruta/RUT-2026-000001/visita",
+            data={
+                "es_emergencia": "si",
+                "id_emergencia": "EMR-2026-000001",
+                "referencia": "",
+                "descripcion": "",
+                "fotos": [
+                    (io.BytesIO(b"fake-inc-1"), "bache1.jpg"),
+                    (io.BytesIO(b"fake-inc-2"), "bache2.webp"),
+                ],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(r_den.status_code, 302)
+        inc = self.estado_bd["incidencias"][-1]
+        self.assertEqual(inc[0], "INC-2026-000001")
+        self.assertEqual(inc[2], "EMR-2026-000001")
+        self.assertEqual(inc[3], "ACT-2026-000001")
+        self.assertEqual(inc[9], "Frente al parque")  # heredado de Denuncia
+        self.assertEqual(inc[10], "Bache profundo en calle principal")  # heredado de Denuncia
+        self.assertEqual(len(self.estado_bd["incidencias_fotos"]), 2)
+        self.assertEqual(self.estado_bd["incidencias_fotos"][0][0], "IFT-2026-000001")
+        self.assertEqual(self.estado_bd["incidencias_fotos"][1][0], "IFT-2026-000002")
+        self.assertEqual(self.estado_bd["rutas_bd"][0][11], "Completado")
+        self.assertEqual(self.estado_bd["actividades"][0][2], "Visitado")
+        self.assertEqual(self.estado_bd["denuncias"][0][12], "Visitado")
+
+        # 5. Ambas rutas aparecen ahora en Rutas terminadas con sus reportes y fotos, y 0 notificaciones pendientes
+        html_term = self.client.get("/inspector/rutas/terminadas").get_data(as_text=True)
+        self.assertIn("RCP-2026-000001", html_term)
+        self.assertIn("INC-2026-000001", html_term)
+        self.assertIn("No tiene rutas, auditorías ni seguimientos pendientes.", html_term)
+
+    def test_inspector_nueva_incidencia_directa_y_filtros_en_todos_los_mapas(self):
+        # 1. Inspector crea una incidencia directa (sin denuncia) desde el botón +
+        self.assertEqual(self._login("inspector", "mateo.vargas").status_code, 302)
+        html_new = self.client.get("/inspector/nueva").get_data(as_text=True)
+        self.assertIn("INC-2026-000XXX", html_new)
+        self.assertIn("Bache", html_new)
+
+        # Rechaza referencia/descripción vacías
+        r_mal = self.client.post("/inspector/nueva", data={
+            "es_emergencia": "no",
+            "id_categoria": "CAT-2026-000011",
+            "id_zona": "ZON-2026-000001",
+            "lat": "15.401900",
+            "lng": "-87.795800",
+            "referencia": "",
+            "descripcion": "",
+        })
+        self.assertEqual(r_mal.status_code, 200)
+        txt = r_mal.get_data(as_text=True)
+        self.assertIn("referencia del lugar", txt)
+        self.assertIn("descripción de la incidencia", txt)
+
+        # Crea incidencia directa con 2 fotos -> ACT-2026-000002, INC-2026-000001, IFT-2026-000001/000002
+        r_ok = self.client.post(
+            "/inspector/nueva",
+            data={
+                "es_emergencia": "no",
+                "id_categoria": "CAT-2026-000030",  # Gerencia de Proyectos (DEP-2026-000006, #A855F7)
+                "id_zona": "ZON-2026-000002",
+                "lat": "15.408800",
+                "lng": "-87.791100",
+                "referencia": "Cruce hacia Quebrada Seca",
+                "descripcion": "Solicitud de proyecto de pavimentación detectada en campo",
+                "fotos": [
+                    (io.BytesIO(b"img-direct-1"), "campo1.jpg"),
+                    (io.BytesIO(b"img-direct-2"), "campo2.png"),
+                ],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(r_ok.status_code, 302)
+        self.assertEqual(self.estado_bd["actividades"][-1][0], "ACT-2026-000002")
+        inc = self.estado_bd["incidencias"][-1]
+        self.assertEqual(inc[0], "INC-2026-000001")
+        self.assertEqual(inc[1], "USR-2026-000008")
+        self.assertIsNone(inc[2])  # es_emergencia = no
+        self.assertEqual(inc[3], "ACT-2026-000002")
+        self.assertEqual(inc[4], "DEP-2026-000006")  # resuelto automáticamente desde CAT-2026-000030
+        self.assertEqual(len(self.estado_bd["incidencias_fotos"]), 2)
+
+        # Aparece como pin en el mapa con color de Gerencia de Proyectos (#A855F7)
+        pins = self.client.get("/api/incidencias").get_json()
+        pin_nuevo = next(p for p in pins if p["id"] == "ACT-2026-000002")
+        self.assertEqual(pin_nuevo["color"], "#A855F7")
+        self.assertEqual(pin_nuevo["conteos"]["incidencias"], 1)
+        self.assertEqual(pin_nuevo["conteos"]["denuncias"], 0)
+
+        # 2. Verificar filtros en la esquina superior izquierda en TODOS los mapas (admin, inspector, empleado, ciudadano)
+        for rol, usr in (("inspector", "mateo.vargas"), ("admin", "carlos.mendoza"), ("empleado", "valeria.herrera")):
+            self.client.get("/salir")
+            self._login(rol, usr)
+            html_m = self.client.get("/mapa").get_data(as_text=True)
+            self.assertIn("abrir-filtros", html_m, rol)
+            self.assertIn("f-categoria", html_m, rol)
+            self.assertIn("f-desde", html_m, rol)
+            self.assertIn("f-hasta", html_m, rol)
+            if rol != "empleado":
+                self.assertIn("f-depto", html_m, rol)
+
+        self.client.get("/salir")
+        self.client.get("/login/ciudadano")
+        html_c = self.client.get("/mapa").get_data(as_text=True)
+        for fid in ("abrir-filtros", "f-categoria", "f-depto", "f-desde", "f-hasta", "lista-f-zonas", "btn-logout"):
+            self.assertIn(fid, html_c)
+
+    def test_empleado_orden_trabajo_materiales_notificaciones_y_sin_denuncia_vacia(self):
+        # 1. Inspector (Mateo Vargas) crea una incidencia directa (sin denuncia) en Obras Públicas (CAT-2026-000011)
+        self.assertEqual(self._login("inspector", "mateo.vargas").status_code, 302)
+        r_inc = self.client.post("/inspector/nueva", data={
+            "es_emergencia": "no",
+            "id_categoria": "CAT-2026-000011",
+            "id_zona": "ZON-2026-000001",
+            "lat": "15.402100",
+            "lng": "-87.794900",
+            "referencia": "Esquina catedral",
+            "descripcion": "Bache profundo reportado por inspector",
+        })
+        self.assertEqual(r_inc.status_code, 302)
+
+        # Al ver el expediente de ACT-2026-000002 (sin denuncia), NO aparece el apartado de Denuncias
+        html_act_sin_den = self.client.get("/actividad/ACT-2026-000002").get_data(as_text=True)
+        self.assertNotIn("<h3>Denuncias</h3>", html_act_sin_den)
+        self.assertIn("INC-2026-000001", html_act_sin_den)
+
+        # 2. Jefe de Aseo Urbano (otro depto) NO recibe notificación y recibe 403 al intentar crear orden en Obras Públicas
+        self.client.get("/salir")
+        self._login("empleado", "andres.morales")
+        html_otro = self.client.get("/mapa").get_data(as_text=True)
+        self.assertNotIn("INC-2026-000001", html_otro)
+        self.assertEqual(self.client.get("/empleado/actividad/ACT-2026-000002/orden-trabajo").status_code, 403)
+
+        # 3. Jefe de Obras Públicas (Valeria Herrera) SÍ recibe notificación y puede crear Orden de trabajo + Materiales
+        self.client.get("/salir")
+        self._login("empleado", "valeria.herrera")
+        html_emp = self.client.get("/mapa").get_data(as_text=True)
+        self.assertIn("Nueva incidencia sin orden: INC-2026-000001", html_emp)
+        self.assertIn("btn-logout", html_emp)
+
+        r_form = self.client.get("/empleado/actividad/ACT-2026-000002/orden-trabajo")
+        self.assertEqual(r_form.status_code, 200)
+        self.assertIn("Cemento Portland gris", r_form.get_data(as_text=True))
+
+        # Crear orden con 2 materiales -> ODT-2026-000001, MUS-2026-000001/000002, estado 'En proceso' en cascada
+        r_ok = self.client.post("/empleado/actividad/ACT-2026-000002/orden-trabajo", data={
+            "id_cuadrilla": "CUA-2026-000001",
+            "instrucciones": "Limpiar bache, aplicar liga y compactar mezcla",
+            "descripcion": "Reparación completa de bache frente a catedral",
+            "material_id": ["INV-2026-000001", "INV-2026-000002"],
+            "material_cantidad": ["4", "2"],
+        }, follow_redirects=False)
+        self.assertEqual(r_ok.status_code, 302)
+        self.assertEqual(self.estado_bd["ordenes"][-1][0], "ODT-2026-000001")
+        self.assertEqual(self.estado_bd["ordenes"][-1][7], "En proceso")
+        self.assertEqual(len(self.estado_bd["materiales_usados"]), 2)
+        self.assertEqual(self.estado_bd["materiales_usados"][0][0], "MUS-2026-000001")
+        self.assertEqual(self.estado_bd["materiales_usados"][1][0], "MUS-2026-000002")
+        # Estado actualizado en Actividad e Incidencias a 'En proceso'
+        self.assertEqual(self.estado_bd["actividades"][-1][2], "En proceso")
+        self.assertEqual(self.estado_bd["incidencias"][-1][11], "En proceso")
+
+        # Ya no aparece en notificaciones pendientes del empleado y aparece en /empleado/registros con cálculo total
+        html_reg = self.client.get("/empleado/registros").get_data(as_text=True)
+        self.assertIn("ODT-2026-000001", html_reg)
+        self.assertIn("200.00 KG", html_reg)
+        self.assertNotIn("Nueva incidencia sin orden: INC-2026-000001", html_reg)
+
+        # También permite crear orden SIN materiales (lista vacía)
+        r_sin_mat = self.client.post("/empleado/actividad/ACT-2026-000001/orden-trabajo", data={
+            "id_cuadrilla": "CUA-2026-000005",
+            "instrucciones": "Inspección inicial de bache en Bendeck",
+            "descripcion": "Evaluación de obra sin consumo de materiales",
+        }, follow_redirects=False)
+        self.assertEqual(r_sin_mat.status_code, 302)
+        self.assertEqual(self.estado_bd["ordenes"][-1][0], "ODT-2026-000002")
+        self.assertEqual(self.estado_bd["denuncias"][0][12], "En proceso")
+
+        # 4. Al inspector encargado (Mateo Vargas) le cae la notificación de que ya están trabajando en su reporte
+        self.client.get("/salir")
+        self._login("inspector", "mateo.vargas")
+        html_insp_notif = self.client.get("/mapa").get_data(as_text=True)
+        self.assertIn("Ya están trabajando en tu reporte: INC-2026-000001", html_insp_notif)
+        self.assertIn("/inspector/actividad/ACT-2026-000002/auditoria", html_insp_notif)
+
+    def test_auditorias_orden_trabajo_notificaciones_y_antes_despues(self):
+        # 1. Mateo Vargas crea una incidencia directa CON foto (ACT-2026-000002, INC-2026-000001, IFT-2026-000001)
+        self.assertEqual(self._login("inspector", "mateo.vargas").status_code, 302)
+        r_inc = self.client.post(
+            "/inspector/nueva",
+            data={
+                "es_emergencia": "no",
+                "id_categoria": "CAT-2026-000011",
+                "id_zona": "ZON-2026-000001",
+                "lat": "15.402100",
+                "lng": "-87.794900",
+                "referencia": "Esquina catedral",
+                "descripcion": "Bache profundo antes de reparación",
+                "fotos": [(io.BytesIO(b"foto-antes-1"), "antes1.jpg")],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(r_inc.status_code, 302)
+        foto_antes_ruta = self.estado_bd["incidencias_fotos"][0][2]
+
+        # Sin orden de trabajo todavía: NO se puede auditar y NO aparece botón de auditar
+        html_sin_ot = self.client.get("/actividad/ACT-2026-000002").get_data(as_text=True)
+        self.assertNotIn("+ Realizar auditoría", html_sin_ot)
+        r_bloq = self.client.get("/inspector/actividad/ACT-2026-000002/auditoria", follow_redirects=False)
+        self.assertEqual(r_bloq.status_code, 302)
+
+        # 2. Jefe de Obras Públicas crea la orden de trabajo (ODT-2026-000001)
+        self.client.get("/salir")
+        self._login("empleado", "valeria.herrera")
+        r_ot = self.client.post("/empleado/actividad/ACT-2026-000002/orden-trabajo", data={
+            "id_cuadrilla": "CUA-2026-000001",
+            "instrucciones": "Reparar bache completamente",
+            "descripcion": "Bacheo en caliente",
+        }, follow_redirects=False)
+        self.assertEqual(r_ot.status_code, 302)
+
+        # 3. Otro inspector (Camila Flores) NO recibe la notificación de la incidencia de Mateo,
+        #    PERO SÍ puede auditar cualquier actividad que tenga orden de trabajo
+        self.client.get("/salir")
+        self._login("inspector", "camila.flores")
+        html_camila = self.client.get("/mapa").get_data(as_text=True)
+        self.assertNotIn("Ya están trabajando en tu reporte: INC-2026-000001", html_camila)
+        html_act_camila = self.client.get("/actividad/ACT-2026-000002").get_data(as_text=True)
+        self.assertIn("+ Realizar auditoría", html_act_camila)
+
+        # Primera auditoría con Estado='Trabajando' -> AUD-2026-000001, AFT-2026-000001, cascada 'Trabajando', sin Antes/Después
+        r_aud1 = self.client.post(
+            "/inspector/actividad/ACT-2026-000002/auditoria",
+            data={
+                "estado": "Trabajando",
+                "observacion": "Avance al 60%, falta sellado de bordes",
+                "fotos": [(io.BytesIO(b"foto-avance"), "avance.jpg")],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(r_aud1.status_code, 302)
+        self.assertEqual(self.estado_bd["auditorias"][0][0], "AUD-2026-000001")
+        self.assertEqual(self.estado_bd["auditorias"][0][3], "USR-2026-000009")  # Camila Flores
+        self.assertEqual(self.estado_bd["auditorias"][0][4], "Trabajando")
+        self.assertEqual(self.estado_bd["auditorias_fotos"][0][0], "AFT-2026-000001")
+        self.assertEqual(self.estado_bd["actividades"][-1][2], "Trabajando")
+        self.assertEqual(self.estado_bd["incidencias"][-1][11], "Trabajando")
+        self.assertEqual(self.estado_bd["ordenes"][-1][7], "Trabajando")
+
+        html_trab = self.client.get("/actividad/ACT-2026-000002").get_data(as_text=True)
+        self.assertNotIn("Resumen Antes y Después", html_trab)
+
+        # 4. Mateo Vargas (autor de la incidencia) sigue viendo la notificación (porque aún está Trabajando)
+        #    y registra la auditoría final 'Terminado' con foto -> AUD-2026-000002, AFT-2026-000002
+        self.client.get("/salir")
+        self._login("inspector", "mateo.vargas")
+        html_mateo_notif = self.client.get("/mapa").get_data(as_text=True)
+        self.assertIn("Ya están trabajando en tu reporte: INC-2026-000001", html_mateo_notif)
+        self.assertIn("/inspector/actividad/ACT-2026-000002/auditoria", html_mateo_notif)
+
+        r_aud2 = self.client.post(
+            "/inspector/actividad/ACT-2026-000002/auditoria",
+            data={
+                "estado": "Terminado",
+                "observacion": "Trabajo finalizado y compactado correctamente",
+                "fotos": [(io.BytesIO(b"foto-despues-1"), "despues1.png")],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(r_aud2.status_code, 302)
+        self.assertEqual(self.estado_bd["auditorias"][1][0], "AUD-2026-000002")
+        self.assertEqual(self.estado_bd["auditorias"][1][4], "Terminado")
+        self.assertEqual(self.estado_bd["auditorias_fotos"][1][0], "AFT-2026-000002")
+        foto_despues_ruta = self.estado_bd["auditorias_fotos"][1][2]
+
+        # Cascada 'Terminado' en Actividad, Incidencias y Orden_trabajo
+        self.assertEqual(self.estado_bd["actividades"][-1][2], "Terminado")
+        self.assertEqual(self.estado_bd["incidencias"][-1][11], "Terminado")
+        self.assertEqual(self.estado_bd["ordenes"][-1][7], "Terminado")
+
+        # Notificación desaparece al estar Terminado
+        html_mateo_post = self.client.get("/mapa").get_data(as_text=True)
+        self.assertNotIn("Ya están trabajando en tu reporte: INC-2026-000001", html_mateo_post)
+
+        # 5. Al ver /actividad/ACT-2026-000002 aparece PRIMERO el Resumen Antes y Después
+        #    con la fecha de inicio, fecha final de AUD-2026-000002, primera foto de Incidencias y primera foto de Auditoría
+        html_fin = self.client.get("/actividad/ACT-2026-000002").get_data(as_text=True)
+        self.assertIn("Resumen Antes y Después", html_fin)
+        self.assertIn("Cierre: AUD-2026-000002", html_fin)
+        self.assertIn(foto_antes_ruta, html_fin)
+        self.assertIn(foto_despues_ruta, html_fin)
+        self.assertLess(html_fin.index("Resumen Antes y Después"), html_fin.index("<h3>Incidencias</h3>"))
 
 
 if __name__ == "__main__":

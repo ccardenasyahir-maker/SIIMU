@@ -20,6 +20,12 @@
                 {% if a.lat is not none and a.lng is not none %}
                 <span class="proc-tabla">{{ '%.6f'|format(a.lat) }}, {{ '%.6f'|format(a.lng) }}</span>
                 {% endif %}
+                {% if sesion.rol == 'empleado' %}
+                <a class="btn" style="padding:8px 16px; font-size:.86rem" href="{{ url_for('empleado_orden_trabajo', aid=a.id) }}">+ Crear orden de trabajo</a>
+                {% endif %}
+                {% if sesion.rol == 'inspector' and a.ordenes %}
+                <a class="btn" style="padding:8px 16px; font-size:.86rem" href="{{ url_for('inspector_auditoria', aid=a.id) }}">+ Realizar auditoría</a>
+                {% endif %}
             </div>
         </div>
 
@@ -38,7 +44,58 @@
         {% endif %}
     </div>
 
-    <!-- 1. Denuncias -->
+    {% if a.resumen_cierre %}
+    <!-- Resumen Antes y Después (solo cuando la actividad tiene estado Terminado) -->
+    <div class="admin-table-card antes-despues-card">
+        <div class="admin-table-head">
+            <div>
+                <span class="admin-badge" style="background:#e9f7e1; color:#245a0b; margin-bottom:6px">Actividad terminada</span>
+                <h3 style="margin:0">Resumen Antes y Después</h3>
+            </div>
+            {% if a.resumen_cierre.auditoria_id %}
+            <span class="proc-tabla">Cierre: {{ a.resumen_cierre.auditoria_id }}</span>
+            {% endif %}
+        </div>
+
+        <div class="antes-despues-fechas">
+            <div class="ad-fecha-box">
+                <small>Fecha de inicio de actividad</small>
+                <strong>{{ a.resumen_cierre.fecha_inicio_txt }}</strong>
+            </div>
+            <div class="ad-fecha-box ad-fecha-fin">
+                <small>Fecha de finalización (Auditoría Terminado)</small>
+                <strong>{{ a.resumen_cierre.fecha_fin_txt }}</strong>
+            </div>
+        </div>
+
+        <div class="antes-despues-grid">
+            <div class="antes-despues-panel">
+                <div class="ad-panel-label ad-label-antes">Antes · Reporte de incidencia</div>
+                {% if a.resumen_cierre.foto_antes %}
+                <a href="{{ url_for('static', filename=a.resumen_cierre.foto_antes) }}" target="_blank" rel="noopener">
+                    <img class="antes-despues-foto" src="{{ url_for('static', filename=a.resumen_cierre.foto_antes) }}" alt="Foto antes (reporte de incidencia)">
+                </a>
+                {% else %}
+                <div class="antes-despues-vacio">Sin fotografía registrada en el reporte de incidencia.</div>
+                {% endif %}
+            </div>
+
+            <div class="antes-despues-panel">
+                <div class="ad-panel-label ad-label-despues">Después · Reporte de auditoría</div>
+                {% if a.resumen_cierre.foto_despues %}
+                <a href="{{ url_for('static', filename=a.resumen_cierre.foto_despues) }}" target="_blank" rel="noopener">
+                    <img class="antes-despues-foto" src="{{ url_for('static', filename=a.resumen_cierre.foto_despues) }}" alt="Foto después (reporte de auditoría)">
+                </a>
+                {% else %}
+                <div class="antes-despues-vacio">Sin fotografía registrada en el reporte de auditoría.</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if a.denuncias %}
+    <!-- 1. Denuncias (solo se muestra cuando la actividad tiene denuncias previas) -->
     <div class="admin-table-card">
         <div class="admin-table-head">
             <h3>Denuncias</h3>
@@ -66,13 +123,12 @@
                         <td>{% if d.referencia != '-' %}<small><b>Ref:</b> {{ d.referencia }}</small><br>{% endif %}{{ d.descripcion }}</td>
                         <td><span class="admin-pill">{{ d.estado }}</span></td>
                     </tr>
-                {% else %}
-                    <tr><td colspan="6" class="vacio">No hay denuncias asociadas a esta actividad.</td></tr>
                 {% endfor %}
                 </tbody>
             </table>
         </div>
     </div>
+    {% endif %}
 
     <!-- 2. Incidencias -->
     <div class="admin-table-card">
@@ -99,7 +155,19 @@
                         <td>{{ i.fecha_txt }}</td>
                         <td>{{ i.inspector }}</td>
                         <td><strong>{{ i.categoria }}</strong><br><small>{{ i.zona }}</small></td>
-                        <td>{% if i.referencia != '-' %}<small><b>Ref:</b> {{ i.referencia }}</small><br>{% endif %}{{ i.descripcion }}</td>
+                        <td>
+                            {% if i.referencia != '-' %}<small><b>Ref:</b> {{ i.referencia }}</small><br>{% endif %}
+                            {{ i.descripcion }}
+                            {% if i.fotos %}
+                            <div class="fotos-galeria">
+                                {% for f in i.fotos %}
+                                <a href="{{ url_for('static', filename=f) }}" target="_blank" rel="noopener">
+                                    <img class="foto-thumb" src="{{ url_for('static', filename=f) }}" alt="Evidencia incidencia {{ i.id }}">
+                                </a>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </td>
                         <td><span class="admin-pill">{{ i.estado }}</span></td>
                     </tr>
                 {% else %}
@@ -135,7 +203,17 @@
                         <td>{{ o.fecha_txt }}</td>
                         <td>{{ o.encargado }}</td>
                         <td>{{ o.cuadrilla }}</td>
-                        <td><strong>{{ o.instrucciones }}</strong>{% if o.descripcion != '-' %}<br><small>{{ o.descripcion }}</small>{% endif %}</td>
+                        <td>
+                            <strong>{{ o.instrucciones }}</strong>
+                            {% if o.descripcion != '-' %}<br><small>{{ o.descripcion }}</small>{% endif %}
+                            {% if o.materiales %}
+                            <div class="mat-chips">
+                                {% for m in o.materiales %}
+                                <span class="mat-chip">{{ m.nombre }}: {{ m.cantidad }} × {{ '%.2f'|format(m.presentacion) }} = <strong>{{ '%.2f'|format(m.total) }} {{ m.unidad }}</strong></span>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </td>
                         <td><span class="admin-pill">{{ o.estado }}</span></td>
                     </tr>
                 {% else %}
@@ -169,7 +247,18 @@
                         <td><span class="proc-tabla">{{ au.id }}</span></td>
                         <td>{{ au.fecha_txt }}</td>
                         <td>{{ au.inspector }}</td>
-                        <td>{{ au.observacion }}</td>
+                        <td>
+                            {{ au.observacion }}
+                            {% if au.fotos %}
+                            <div class="fotos-galeria">
+                                {% for f in au.fotos %}
+                                <a href="{{ url_for('static', filename=f) }}" target="_blank" rel="noopener">
+                                    <img class="foto-thumb" src="{{ url_for('static', filename=f) }}" alt="Evidencia auditoría {{ au.id }}">
+                                </a>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </td>
                         <td><span class="admin-pill">{{ au.estado }}</span></td>
                     </tr>
                 {% else %}

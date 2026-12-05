@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block titulo %} - Inspeccionar ruta {{ r.id }}{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Completar ruta de protocolo{% endblock %}
+{% block head %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('inspector_rutas') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">Inspección · Ruta PROTOCOLO</span>
+                <h2>Completar ruta {{ r.id }}</h2>
+                <p>Registre la evidencia en <code>dbo.Rutas_completas</code> y sus fotos en <code>dbo.Rutas_completas_fotos</code>. Al enviar, la ruta pasará automáticamente a estado <strong>Completado</strong>.</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">ID: automático (RCP-2026-000XXX)</span>
+                <span class="proc-tabla">Fotos: RCF-2026-000XXX</span>
+            </div>
+        </div>
+
+        <div class="resumen" style="margin-bottom:18px; display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px 18px; font-size:.88rem;">
+            <div><small style="color:var(--gris);display:block">ID Ruta</small><span class="proc-tabla">{{ r.id }}</span></div>
+            <div><small style="color:var(--gris);display:block">Inspector</small><strong>{{ sesion.nombre }}</strong> <span class="proc-tabla">{{ sesion.uid }}</span></div>
+            <div><small style="color:var(--gris);display:block">Zona</small><strong>{{ r.zona }}</strong></div>
+            <div><small style="color:var(--gris);display:block">Programada</small><strong>{{ r.fecha_programada_txt }}</strong></div>
+            {% if r.instrucciones %}
+            <div style="grid-column:1 / -1"><small style="color:var(--gris);display:block">Instrucciones</small>{{ r.instrucciones }}</div>
+            {% endif %}
+        </div>
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" enctype="multipart/form-data" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">1. Ubicación de la inspección</h3>
+                <label style="margin-top:0">
+                    Mapa de El Progreso, Yoro <small style="font-weight:400; color:var(--gris)">(toque el mapa para colocar el pin y rescatar Latitud y Longitud)</small>
+                </label>
+                <div id="mini" class="mini-mapa"></div>
+                <div style="margin:10px 0 12px">
+                    <button type="button" class="btn btn-gris" id="mi-ubicacion" style="padding:8px 16px; font-size:.88rem">📍 Usar mi ubicación actual</button>
+                </div>
+                <div class="form-grid-2">
+                    <label for="lat">
+                        Latitud
+                        <input id="lat" name="lat" type="text" value="{{ valores.lat }}" placeholder="15.401900" autocomplete="off" required>
+                    </label>
+                    <label for="lng">
+                        Longitud
+                        <input id="lng" name="lng" type="text" value="{{ valores.lng }}" placeholder="-87.795800" autocomplete="off" required>
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">2. Descripción y evidencia fotográfica</h3>
+                <div class="form-grid-2">
+                    <label class="campo-full" for="descripcion">
+                        Descripción de lo inspeccionado
+                        <textarea id="descripcion" name="descripcion" rows="4"
+                                  placeholder="Describa las observaciones y hallazgos del recorrido de protocolo..."
+                                  style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.descripcion }}</textarea>
+                    </label>
+
+                    <label class="campo-full" for="fotos">
+                        Fotos de evidencia (puede seleccionar varias imágenes)
+                        <input id="fotos" name="fotos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+                        <span class="campo-ayuda">Formatos permitidos: JPG, PNG o WEBP. La fecha de ingreso se guarda automáticamente al enviar.</span>
+                        <div class="fotos-galeria" id="preview-fotos"></div>
+                    </label>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">Finalizar ruta de protocolo</button>
+                <a class="btn btn-gris" href="{{ url_for('inspector_rutas') }}">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</section>
+
+{% include "_leaflet.html" %}
+<script>
+const btnUbic = document.getElementById("mi-ubicacion");
+if (btnUbic) {
+    btnUbic.addEventListener("click", () => {
+        if (!navigator.geolocation) { alert("Este dispositivo no permite obtener la ubicación."); return; }
+        navigator.geolocation.getCurrentPosition((p) => {
+            document.getElementById("lat").value = p.coords.latitude.toFixed(6);
+            document.getElementById("lng").value = p.coords.longitude.toFixed(6);
+            document.getElementById("lat").dispatchEvent(new Event("change"));
+        }, () => alert("No se pudo obtener la ubicación. Toque el mapa para marcar el punto."));
+    });
+}
+
+const inpFotos = document.getElementById("fotos");
+const galeria = document.getElementById("preview-fotos");
+if (inpFotos && galeria) {
+    inpFotos.addEventListener("change", () => {
+        galeria.innerHTML = "";
+        Array.from(inpFotos.files || []).forEach((file) => {
+            if (!file.type.startsWith("image/")) return;
+            const img = document.createElement("img");
+            img.className = "foto-thumb";
+            img.alt = file.name;
+            img.src = URL.createObjectURL(file);
+            galeria.appendChild(img);
+        });
+    });
+}
+</script>
+{% endblock %}

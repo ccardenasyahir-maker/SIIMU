@@ -10,6 +10,7 @@
     {% block head %}{% endblock %}
 </head>
 {% set usar_navbar = sesion.rol in ('admin', 'inspector', 'empleado') and request.endpoint not in ('inicio', 'login') %}
+{% set mostrar_notif = sesion.rol in ('inspector', 'empleado') and usar_navbar %}
 <body data-rol="{{ sesion.rol or '' }}" class="{% block clase %}{% endblock %}">
     {% if usar_navbar %}
     <header class="encabezado encabezado-nav">
@@ -31,9 +32,83 @@
             <p class="nav-resumen">{{ nav_resumen }}</p>
         </div>
         <div class="lado">
-            <a class="btn-volver" href="{{ url_for('salir') }}">Cerrar sesión</a>
+            {% if mostrar_notif %}
+            <div class="notif-wrap">
+                <button type="button" class="btn-notif" id="btn-notif-usuario" aria-expanded="false" aria-controls="panel-notif-usuario" title="Notificaciones">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                    </svg>
+                    {% if notificaciones_usuario|length > 0 %}
+                    <span class="notif-count">{{ notificaciones_usuario|length }}</span>
+                    {% endif %}
+                </button>
+                <div class="notif-panel" id="panel-notif-usuario" hidden>
+                    <div class="notif-panel-head">
+                        <span>Notificaciones</span>
+                        <span>{{ notificaciones_usuario|length }} pendiente(s)</span>
+                    </div>
+                    {% for n in notificaciones_usuario %}
+                        {% if n.clase == 'ruta' %}
+                        <a class="notif-item" href="{{ url_for('inspector_visita', rid=n.id) }}">
+                            <strong>{{ n.texto }}</strong>
+                            <small>{{ n.tipo }}{% if n.zona %} · {{ n.zona }}{% endif %} · {{ n.fecha_txt }}</small>
+                        </a>
+                        {% elif n.clase == 'seguimiento' %}
+                        <a class="notif-item" href="{{ url_for('inspector_auditoria', aid=n.id_actividad) }}">
+                            <strong>{{ n.texto }}</strong>
+                            <small>{{ n.tipo }}{% if n.zona %} · {{ n.zona }}{% endif %} · {{ n.fecha_txt }} · Clic para auditar</small>
+                        </a>
+                        {% else %}
+                        <a class="notif-item" href="{{ url_for('actividad_detalle', aid=n.id_actividad) }}">
+                            <strong>{{ n.texto }}</strong>
+                            <small>{{ n.tipo }}{% if n.zona %} · {{ n.zona }}{% endif %} · {{ n.fecha_txt }}</small>
+                        </a>
+                        {% endif %}
+                    {% else %}
+                        <div class="notif-vacio">
+                            {{ 'No tiene rutas, auditorías ni seguimientos pendientes.' if sesion.rol == 'inspector' else 'No hay incidencias pendientes de orden de trabajo.' }}
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+            <a class="btn-logout" href="{{ url_for('salir') }}" data-tooltip="Cerrar sesión" title="Cerrar sesión" aria-label="Cerrar sesión">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                    <polyline points="16 17 21 12 16 7"/>
+                    <line x1="21" y1="12" x2="9" y2="12"/>
+                </svg>
+            </a>
         </div>
     </header>
+    {% if mostrar_notif %}
+    <script>
+    (function () {
+        const btn = document.getElementById("btn-notif-usuario");
+        const panel = document.getElementById("panel-notif-usuario");
+        if (!btn || !panel) return;
+        btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const abrir = panel.hidden;
+            panel.hidden = !abrir;
+            btn.setAttribute("aria-expanded", String(abrir));
+        });
+        document.addEventListener("click", (e) => {
+            if (!panel.hidden && !panel.contains(e.target) && e.target !== btn) {
+                panel.hidden = true;
+                btn.setAttribute("aria-expanded", "false");
+            }
+        });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && !panel.hidden) {
+                panel.hidden = true;
+                btn.setAttribute("aria-expanded", "false");
+            }
+        });
+    })();
+    </script>
+    {% endif %}
     {% else %}
     <header class="encabezado">
         <div class="lado">
@@ -45,7 +120,15 @@
             <p class="{% block subtitulo_clase %}{% endblock %}">{% block subtitulo %}{% endblock %}</p>
         </div>
         <div class="lado">
-            {% if sesion.rol %}<a class="btn-volver" href="{{ url_for('salir') }}">Salir</a>{% endif %}
+            {% if sesion.rol %}
+            <a class="btn-logout" href="{{ url_for('salir') }}" data-tooltip="Cerrar sesión" title="Cerrar sesión" aria-label="Cerrar sesión">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                    <polyline points="16 17 21 12 16 7"/>
+                    <line x1="21" y1="12" x2="9" y2="12"/>
+                </svg>
+            </a>
+            {% endif %}
         </div>
     </header>
     {% endif %}
