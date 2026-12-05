@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+{% block titulo %} - Agregar nuevos usuarios{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Procesos administrativos{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('admin_procesos') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">01 · Personal · Solo Administrador</span>
+                <h2>Agregar nuevos usuarios</h2>
+                <p>Registre los datos personales en <code>Usuarios</code> y las credenciales de acceso en <code>Credenciales</code> en un solo paso.</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">ID Usuario: automático (USR-2026-000XXX)</span>
+                <span class="proc-tabla">ID Credencial: automático (CRD-2026-000XXX)</span>
+            </div>
+        </div>
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">1. Datos del usuario (dbo.Usuarios)</h3>
+                <div class="form-grid-2">
+                    <label for="rol">
+                        Rol
+                        <select id="rol" name="rol" required>
+                            <option value="">Seleccione un rol</option>
+                            {% for r in roles %}
+                            <option value="{{ r }}" {{ 'selected' if valores.rol == r }}>{{ r }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+
+                    <label for="id_departamento">
+                        Departamento
+                        <select id="id_departamento" name="id_departamento" required>
+                            <option value="">Seleccione un departamento</option>
+                            {% for d in departamentos %}
+                            <option value="{{ d.id }}" data-nombre="{{ d.nombre }}" {{ 'selected' if valores.id_departamento == d.id }}>{{ d.nombre }}</option>
+                            {% endfor %}
+                        </select>
+                        <span class="campo-ayuda">Se muestra el nombre y se guarda automáticamente su ID en la base de datos.</span>
+                    </label>
+
+                    <label for="nombre">
+                        Nombre
+                        <input id="nombre" name="nombre" type="text" value="{{ valores.nombre }}" maxlength="120"
+                               placeholder="Ej. Carlos" autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                               data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                        <span class="campo-ayuda">Solo letras y espacios (mínimo 2 caracteres).</span>
+                    </label>
+
+                    <label for="apellido">
+                        Apellido
+                        <input id="apellido" name="apellido" type="text" value="{{ valores.apellido }}" maxlength="120"
+                               placeholder="Ej. Mendoza" autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                               data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                        <span class="campo-ayuda">Solo letras y espacios (mínimo 2 caracteres).</span>
+                    </label>
+
+                    <label class="campo-full" for="correo">
+                        Correo electrónico
+                        <input id="correo" name="correo" type="text" inputmode="email" value="{{ valores.correo }}" maxlength="180"
+                               placeholder="Ej. carlos.mendoza@ejemplo.com" autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                               data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                        <span class="campo-ayuda">Debe ser un correo válido y terminar en <strong>.com</strong>.</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">2. Credenciales de acceso (dbo.Credenciales)</h3>
+                <div class="form-grid-2">
+                    <label for="usuario">
+                        Nombre de usuario
+                        <input id="usuario" name="usuario" type="text" value="{{ valores.usuario }}" maxlength="120"
+                               placeholder="Ej. carlos.mendoza" autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                               data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                        <span class="campo-ayuda">Sin espacios, entre 3 y 120 caracteres (único en el sistema).</span>
+                    </label>
+
+                    <label for="clave">
+                        Contraseña
+                        <div class="clave-wrap">
+                            <input id="clave" name="clave" type="password" minlength="6" maxlength="128"
+                                   placeholder="Mínimo 6 caracteres" autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                                   data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                            <button type="button" class="btn-ver-clave" id="toggle-clave">Ver</button>
+                        </div>
+                        <span class="campo-ayuda">Mínimo 6 caracteres. Se almacena protegida con hash seguro.</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">Guardar usuario y credenciales</button>
+                <a class="btn btn-gris" href="{{ url_for('admin_procesos') }}">Cancelar</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <h3>Usuarios registrados en la base de datos</h3>
+            <span class="admin-pill" id="conteo-usuarios">{{ usuarios|length }} de {{ usuarios|length }} registrados</span>
+        </div>
+
+        <div class="admin-filtros" aria-label="Filtros de usuarios">
+            <label for="f-usr-depto">
+                Departamento
+                <select id="f-usr-depto">
+                    <option value="">Todos los departamentos</option>
+                    {% for d in departamentos %}
+                    <option value="{{ d.id }}">{{ d.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label for="f-usr-nombre">
+                Nombre
+                <input id="f-usr-nombre" type="text" placeholder="Buscar por nombre..." autocomplete="off">
+            </label>
+            <label for="f-usr-id">
+                ID Usuario
+                <input id="f-usr-id" type="text" placeholder="Ej. USR-2026-000012" autocomplete="off">
+            </label>
+            <button type="button" class="btn btn-gris" id="f-usr-limpiar">Limpiar</button>
+        </div>
+
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID Usuario</th>
+                        <th>Nombre completo</th>
+                        <th>Rol</th>
+                        <th>Departamento</th>
+                        <th>Correo</th>
+                        <th>Usuario</th>
+                        <th>ID Credencial</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-usuarios">
+                {% for u in usuarios %}
+                    <tr data-id="{{ u.id|lower }}" data-nombre="{{ u.nombre|lower }}" data-depto="{{ u.depto_id }}">
+                        <td><span class="proc-tabla">{{ u.id }}</span></td>
+                        <td><strong>{{ u.nombre }}</strong></td>
+                        <td>{{ u.rol }}</td>
+                        <td>{{ u.depto }}</td>
+                        <td>{{ u.correo }}</td>
+                        <td><code>{{ u.usuario or '-' }}</code></td>
+                        <td><span class="proc-tabla">{{ u.credencial_id or '-' }}</span></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="7" class="vacio">No hay usuarios registrados todavía.</td></tr>
+                {% endfor %}
+                    <tr id="fila-sin-resultados" hidden><td colspan="7" class="vacio">Ningún usuario coincide con los filtros aplicados.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<script>
+// Mostrar/ocultar contraseña
+const btnClave = document.getElementById("toggle-clave");
+const inpClave = document.getElementById("clave");
+if (btnClave && inpClave) {
+    btnClave.addEventListener("click", () => {
+        const oculto = inpClave.type === "password";
+        inpClave.type = oculto ? "text" : "password";
+        btnClave.textContent = oculto ? "Ocultar" : "Ver";
+    });
+}
+
+// Preselección inteligente del departamento según el rol elegido
+const selRol = document.getElementById("rol");
+const selDepto = document.getElementById("id_departamento");
+const MAPA_ROL_DEPTO = {
+    "Administrador": "Administracion",
+    "Inspector": "Inspectores",
+    "Jefe Ordenamiento Territorial": "Ordenamiento Territorial",
+    "Jefe Justicia": "Justicia",
+    "Jefe Obras Públicas": "Obras Públicas",
+    "Jefe Aseo Urbano": "Aseo Urbano",
+    "Jefe Unidad Ambiental": "Unidad Ambiental",
+    "Jefe Gerencia de Proyectos": "Gerencia de Proyectos",
+};
+if (selRol && selDepto) {
+    selRol.addEventListener("change", () => {
+        const esperado = MAPA_ROL_DEPTO[selRol.value];
+        if (!esperado) return;
+        const opt = Array.from(selDepto.options).find((o) => o.dataset.nombre === esperado);
+        if (opt) selDepto.value = opt.value;
+    });
+}
+
+// Filtros instantáneos en la tabla de usuarios (departamento, nombre, ID)
+const fDepto = document.getElementById("f-usr-depto");
+const fNombre = document.getElementById("f-usr-nombre");
+const fId = document.getElementById("f-usr-id");
+const fLimpiar = document.getElementById("f-usr-limpiar");
+const filas = Array.from(document.querySelectorAll("#tbody-usuarios tr[data-id]"));
+const filaVacia = document.getElementById("fila-sin-resultados");
+const conteo = document.getElementById("conteo-usuarios");
+
+function normalizar(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+function filtrarUsuarios() {
+    const depto = fDepto.value;
+    const nombre = normalizar(fNombre.value);
+    const uid = normalizar(fId.value);
+    let visibles = 0;
+
+    filas.forEach((tr) => {
+        const okDepto = !depto || tr.dataset.depto === depto;
+        const okNombre = !nombre || normalizar(tr.dataset.nombre).includes(nombre);
+        const okId = !uid || normalizar(tr.dataset.id).includes(uid);
+        const mostrar = okDepto && okNombre && okId;
+        tr.hidden = !mostrar;
+        if (mostrar) visibles++;
+    });
+
+    if (filaVacia) filaVacia.hidden = visibles > 0 || filas.length === 0;
+    if (conteo) conteo.textContent = `${visibles} de ${filas.length} registrados`;
+}
+
+[fDepto, fNombre, fId].forEach((el) => el && el.addEventListener("input", filtrarUsuarios));
+if (fLimpiar) {
+    fLimpiar.addEventListener("click", () => {
+        fDepto.value = "";
+        fNombre.value = "";
+        fId.value = "";
+        filtrarUsuarios();
+    });
+}
+</script>
+{% endblock %}

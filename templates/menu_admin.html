@@ -1,19 +1,100 @@
 {% extends "base.html" %}
-{% from "_iconos.html" import admin, inspector, empleado, ciudadano %}
-{% block subtitulo %}Administrador{% endblock %}
+{% from "_iconos.html" import ic_mapa, ic_rutas, ic_reportes, ic_peticiones, ic_procesos %}
+{% block titulo %} - Administrador{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Panel de Administración{% endblock %}
 {% block contenido %}
-<div class="rejilla">
-    <a class="tarjeta t-naranja" href="{{ url_for('mapa') }}">
-        <h2>Mapa</h2>{{ admin() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
-    </a>
-    <a class="tarjeta t-verde" href="{{ url_for('rutas') }}">
-        <h2>Asignar rutas</h2>{{ inspector() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
-    </a>
-    <a class="tarjeta t-amarillo" href="{{ url_for('dashboards') }}">
-        <h2>Reportes</h2>{{ empleado() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
-    </a>
-    <a class="tarjeta t-rojo" href="{{ url_for('peticiones') }}">
-        <h2>Peticiones ciudadanas</h2>{{ ciudadano() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
-    </a>
-</div>
+<section class="admin-wrap">
+    <div>
+        <div class="admin-sec-head">
+            <h3>Operación diaria</h3>
+            <span>4 módulos principales</span>
+        </div>
+        <div class="admin-grid">
+            <a class="admin-card" href="{{ url_for('mapa') }}">
+                <div class="admin-card-top">
+                    <span class="admin-ico">{{ ic_mapa() }}</span>
+                    <span class="admin-pill">Incidencias</span>
+                </div>
+                <div>
+                    <h4>Mapa</h4>
+                    <p>Visualice las incidencias geolocalizadas, filtre por zona o departamento y consulte cada ficha.</p>
+                </div>
+                <div class="admin-card-foot">
+                    <span>Abrir mapa</span>
+                    <span aria-hidden="true">→</span>
+                </div>
+            </a>
+
+            <a class="admin-card" href="{{ url_for('rutas') }}">
+                <div class="admin-card-top">
+                    <span class="admin-ico">{{ ic_rutas() }}</span>
+                    <span class="admin-pill">Inspectores</span>
+                </div>
+                <div>
+                    <h4>Asignar rutas</h4>
+                    <p>Asigne visitas de inspección y auditorías de campo, y revise el estado de cada inspector.</p>
+                </div>
+                <div class="admin-card-foot">
+                    <span>Gestionar rutas</span>
+                    <span aria-hidden="true">→</span>
+                </div>
+            </a>
+
+            <a class="admin-card" href="{{ url_for('dashboards') }}">
+                <div class="admin-card-top">
+                    <span class="admin-ico">{{ ic_reportes() }}</span>
+                    <span class="admin-pill">8 dashboards</span>
+                </div>
+                <div>
+                    <h4>Reportes</h4>
+                    <p>Acceda a los dashboards e informes ejecutivos de desempeño, ahorros, tiempos y emergencias.</p>
+                </div>
+                <div class="admin-card-foot">
+                    <span>Ver reportes</span>
+                    <span aria-hidden="true">→</span>
+                </div>
+            </a>
+
+            <a class="admin-card" href="{{ url_for('peticiones') }}">
+                <div class="admin-card-top">
+                    <span class="admin-ico">{{ ic_peticiones() }}</span>
+                    <span class="admin-pill">Denuncias</span>
+                </div>
+                <div>
+                    <h4>Peticiones ciudadanas</h4>
+                    <p>Consulte denuncias recibidas, cree nuevos tickets ciudadanos y asígnelos a un inspector.</p>
+                </div>
+                <div class="admin-card-foot">
+                    <span>Ver peticiones</span>
+                    <span aria-hidden="true">→</span>
+                </div>
+            </a>
+        </div>
+    </div>
+
+    <div>
+        <div class="admin-sec-head">
+            <h3>Configuración y catálogos del sistema</h3>
+            <span>Exclusivo para administradores</span>
+        </div>
+        <a class="admin-card-featured" href="{{ url_for('admin_procesos') }}">
+            <span class="admin-ico">{{ ic_procesos() }}</span>
+            <div>
+                <h4>Procesos administrativos</h4>
+                <p>Agregue o modifique registros maestros de la base de datos: usuarios, emergencias, gastos de reprocesos, categorías, cuadrillas, maquinaria y tiempos base.</p>
+                <div class="admin-chips">
+                    <span>Usuarios</span>
+                    <span>Emergencias</span>
+                    <span>Gasto final / Ahorros</span>
+                    <span>Categorías</span>
+                    <span>Cuadrillas</span>
+                    <span>Maquinaria</span>
+                    <span>Tiempos de respuesta</span>
+                </div>
+            </div>
+            <span class="admin-featured-cta">Ingresar <span aria-hidden="true">→</span></span>
+        </a>
+    </div>
+</section>
 {% endblock %}

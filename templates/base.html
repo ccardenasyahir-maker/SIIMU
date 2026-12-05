@@ -9,25 +9,52 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
     {% block head %}{% endblock %}
 </head>
+{% set usar_navbar = sesion.rol in ('admin', 'inspector', 'empleado') and request.endpoint not in ('inicio', 'login') %}
 <body data-rol="{{ sesion.rol or '' }}" class="{% block clase %}{% endblock %}">
-    <header class="encabezado">
-        <div class="lado" style="gap:10px; align-items:center;">
-            <img class="logo" src="{{ url_for('static', filename='img/logo.png') }}" alt="Escudo de la Alcaldía de El Progreso" onerror="this.style.display='none'">
+    {% if usar_navbar %}
+    <header class="encabezado encabezado-nav">
+        <div class="nav-izq">
+            <a class="nav-marca" href="{{ url_for('panel') }}" aria-label="Ir al panel principal de SIIMU">
+                <img class="logo" src="{{ url_for('static', filename='img/logo.png') }}" alt="Escudo de la Alcaldía de El Progreso" onerror="this.style.display='none'">
+                <span class="nav-marca-txt">
+                    <strong>SIIMU</strong>
+                    <small>{% block subtitulo_nav %}{{ ROLES.get(sesion.rol, '') }}{% endblock %}</small>
+                </span>
+            </a>
             {% block volver %}{% endblock %}
+        </div>
+        <div class="nav-usuario rol-{{ sesion.rol }}">
+            <div class="nav-usuario-top">
+                <span class="nav-saludo">Bienvenido, {{ sesion.nombre }}</span>
+                <span class="nav-rol-pill">{{ sesion.rol_db or ROLES.get(sesion.rol, '') }}</span>
+            </div>
+            <p class="nav-resumen">{{ nav_resumen }}</p>
+        </div>
+        <div class="lado">
+            <a class="btn-volver" href="{{ url_for('salir') }}">Cerrar sesión</a>
+        </div>
+    </header>
+    {% else %}
+    <header class="encabezado">
+        <div class="lado">
+            <img class="logo" src="{{ url_for('static', filename='img/logo.png') }}" alt="Escudo de la Alcaldía de El Progreso" onerror="this.style.display='none'">
+            {% block volver_publico %}{% endblock %}
         </div>
         <div class="titulo">
             <h1>SIIMU</h1>
-            <p>{% block subtitulo %}{% endblock %}</p>
+            <p class="{% block subtitulo_clase %}{% endblock %}">{% block subtitulo %}{% endblock %}</p>
         </div>
         <div class="lado">
-            {% if sesion.rol %}<a class="btn-volver" href="{{ url_for('salir') }}">Cerrar sesión</a>{% endif %}
+            {% if sesion.rol %}<a class="btn-volver" href="{{ url_for('salir') }}">Salir</a>{% endif %}
         </div>
     </header>
+    {% endif %}
     <main>
     {% with mensajes = get_flashed_messages(with_categories=true) %}
         {% for cat, msg in mensajes %}<div class="aviso aviso-{{ cat }}" role="status">{{ msg }}</div>{% endfor %}
     {% endwith %}
     {% block contenido %}{% endblock %}
     </main>
+    {% block pie %}{% endblock %}
 </body>
 </html>

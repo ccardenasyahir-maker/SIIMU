@@ -3,7 +3,7 @@ SIIMU - Sistema de Inspeccion de Incidencias y Mantenimiento Urbano
 Para correr:  python app.py   y abrir  http://127.0.0.1:5000
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash, send_from_directory
 
@@ -56,14 +56,15 @@ def validar_sesion_activa():
         return None
 
     uid = session.get("uid")
-    if not isinstance(uid, int):
+    uid_valido = str(uid).strip() if isinstance(uid, (str, int)) and not isinstance(uid, bool) else ""
+    if not uid_valido:
         session.clear()
         if _es_ruta_api():
             return jsonify({"error": "Sesión inválida. Inicie sesión nuevamente."}), 401
         flash("Su sesión no es válida. Inicie sesión nuevamente.", "error")
         return redirect(url_for("inicio"))
 
-    usuario_bd = datos.obtener_usuario_por_id(uid)
+    usuario_bd = datos.obtener_usuario_por_id(uid_valido)
     if (
         not usuario_bd
         or usuario_bd["rol"] != rol
@@ -103,9 +104,21 @@ def rol_requerido(*roles):
     return decorador
 
 
+def _resumen_rol_sesion():
+    rol = session.get("rol")
+    if rol == "admin":
+        return "Gestión operativa municipal, asignación de rutas, reportes y procesos administrativos."
+    if rol == "inspector":
+        return "Registro de incidencias en campo, seguimiento de rutas asignadas y auditorías."
+    if rol == "empleado":
+        depto = session.get("depto") or "su departamento"
+        return f"Atención de incidencias de {depto}, asignación de personal y contrarreportes."
+    return ""
+
+
 @app.context_processor
 def variables_globales():
-    return {"sesion": session, "ROLES": ROLES}
+    return {"sesion": session, "ROLES": ROLES, "nav_resumen": _resumen_rol_sesion()}
 
 
 app.add_template_filter(datos.fcorta, "fcorta")
@@ -167,53 +180,46 @@ def login(rol):
     if rol not in ROLES:
         abort(404)
 
+    if rol == "ciudadano":
+        # Ciudadano: acceso directo y restringido al mapa sin formulario ni credenciales en BD.
+        session.clear()
+        session.permanent = True
+        session.update(
+            rol="ciudadano",
+            rol_db="Ciudadano",
+            usuario=None,
+            nombre="Ciudadano",
+            depto=None,
+            depto_id=None,
+            uid=None,
+        )
+        return redirect(url_for("mapa"))
+
     error = None
     usuario_previo = ""
     if request.method == "POST":
-        if rol == "ciudadano":
-            nombre = request.form.get("nombre", "").strip()
-            identidad = request.form.get("identidad", "").strip()
-            if len(nombre) < 3:
-                error = "Escriba su nombre completo."
-            elif not datos.identidad_valida(identidad):
-                error = "El número de identidad debe tener 13 dígitos. Ejemplo: 0801-1990-12345."
-            else:
-                # Ciudadano: acceso restringido sin credenciales en BD; la identidad no se guarda.
-                session.clear()
-                session.permanent = True
-                session.update(
-                    rol="ciudadano",
-                    rol_db="Ciudadano",
-                    usuario=None,
-                    nombre=nombre,
-                    depto=None,
-                    depto_id=None,
-                    uid=None,
-                )
-                return redirect(url_for("panel"))
-        else:
-            usuario_previo = request.form.get("usuario", "").strip()
-            clave = request.form.get("clave", "")
-            try:
-                usuario, error = datos.autenticar_portal(usuario_previo, clave, rol)
-            except db.ErrorConexionBD as exc:
-                app.logger.error("Error de conexión en login: %s", exc)
-                usuario = None
-                error = "No se pudo conectar con la base de datos. Verifique la configuración de conexión."
+        usuario_previo = request.form.get("usuario", "").strip()
+        clave = request.form.get("clave", "")
+        try:
+            usuario, error = datos.autenticar_portal(usuario_previo, clave, rol)
+        except db.ErrorConexionBD as exc:
+            app.logger.error("Error de conexión en login: %s", exc)
+            usuario = None
+            error = "No se pudo conectar con la base de datos. Verifique la configuración de conexión."
 
-            if usuario:
-                session.clear()
-                session.permanent = True
-                session.update(
-                    rol=usuario["rol"],
-                    rol_db=usuario["rol_db"],
-                    usuario=usuario["usuario"],
-                    nombre=usuario["nombre"],
-                    depto=usuario["depto"],
-                    depto_id=usuario["depto_id"],
-                    uid=usuario["id"],
-                )
-                return redirect(url_for("panel"))
+        if usuario:
+            session.clear()
+            session.permanent = True
+            session.update(
+                rol=usuario["rol"],
+                rol_db=usuario["rol_db"],
+                usuario=usuario["usuario"],
+                nombre=usuario["nombre"],
+                depto=usuario["depto"],
+                depto_id=usuario["depto_id"],
+                uid=usuario["id"],
+            )
+            return redirect(url_for("panel"))
 
     return render_template("login.html", rol=rol, error=error, usuario_previo=usuario_previo)
 
@@ -312,7 +318,7 @@ def ficha(iid):
 def auditar(iid):
     inc = _incidencia_o_404(iid)
     if request.method == "POST":
-        insp = datos.obtener_inspector(int(request.form.get("inspector", 0) or 0))
+        insp = datos.obtener_inspector(request.form.get("inspector", "").strip())
         if not insp or not request.form.get("fecha"):
             flash("Elija un inspector y una fecha.", "error")
         else:
@@ -360,15 +366,17 @@ def historial():
 @solo_admin
 def rutas():
     q = request.args.get("q", "").strip().lower()
-    lista = [u for u in datos.inspectores() if q in u["nombre"].lower() or q == str(u["id"])]
+    lista = [u for u in datos.inspectores() if q in u["nombre"].lower() or q in str(u["id"]).lower()]
     return render_template("rutas_inspectores.html", lista=lista, q=request.args.get("q", ""),
                            pendiente=datos.tiene_ruta_pendiente)
 
 
-@app.route("/rutas/<int:iid>")
-@app.route("/rutas/<int:iid>/<modo>")
+@app.route("/rutas/<iid>")
+@app.route("/rutas/<iid>/<modo>")
 @solo_admin
 def rutas_inspector(iid, modo="activas"):
+    if modo not in ("activas", "registros"):
+        abort(404)
     insp = datos.obtener_inspector(iid) or abort(404)
     terminadas = modo == "registros"
     lista = datos.listar_rutas(iid, "Terminada" if terminadas else "Pendiente")
@@ -395,7 +403,7 @@ def _ruta_form(insp, ruta=None):
     return render_template("ruta_form.html", insp=insp, ruta=ruta, hoy=datos.hoy())
 
 
-@app.route("/rutas/<int:iid>/nueva", methods=["GET", "POST"])
+@app.route("/rutas/<iid>/nueva", methods=["GET", "POST"])
 @solo_admin
 def ruta_nueva(iid):
     return _ruta_form(datos.obtener_inspector(iid) or abort(404))
@@ -443,7 +451,7 @@ def peticion_nueva():
 def peticion_asignar(pid):
     p = datos.obtener_peticion(pid) or abort(404)
     if request.method == "POST":
-        insp = datos.obtener_inspector(int(request.form.get("inspector", 0) or 0))
+        insp = datos.obtener_inspector(request.form.get("inspector", "").strip())
         if not insp or not request.form.get("fecha"):
             flash("Elija un inspector y una fecha.", "error")
         else:
@@ -513,6 +521,364 @@ def dashboards():
 def reporte(numero):
     r = next((x for x in REPORTES if x["n"] == numero), None) or abort(404)
     return send_from_directory(os.path.join(app.root_path, "reportes"), r["archivo"])
+
+
+# --- Procesos administrativos (catálogos y parámetros exclusivos del admin) -
+PROCESOS_ADMIN_GRUPOS = [
+    {
+        "titulo": "Personal y catálogo de incidencias",
+        "subtitulo": "2 módulos",
+        "clase_grid": "proc-grid-2",
+        "acento": "naranja",
+        "opciones": [
+            {
+                "slug": "usuarios",
+                "icono": "usuarios",
+                "etiqueta": "01 · Personal",
+                "titulo": "Agregar nuevos usuarios",
+                "descripcion": "Registre administradores, jefes de departamento e inspectores junto con sus credenciales de acceso.",
+                "tabla": "Usuarios · Credenciales",
+                "acciones": "Crear y gestionar usuarios",
+            },
+            {
+                "slug": "categorias",
+                "icono": "categorias",
+                "etiqueta": "02 · Catálogo",
+                "titulo": "Crear nueva categoría",
+                "descripcion": "Defina nuevos tipos de incidencia, su prioridad base y el departamento municipal responsable.",
+                "tabla": "Categorias",
+                "acciones": "Crear categorías",
+            },
+        ],
+    },
+    {
+        "titulo": "Emergencias y recursos de campo",
+        "subtitulo": "3 módulos",
+        "clase_grid": "proc-grid-3",
+        "acento": "dorado",
+        "opciones": [
+            {
+                "slug": "emergencias",
+                "icono": "emergencias",
+                "etiqueta": "03 · Eventos",
+                "titulo": "Gestionar emergencias",
+                "descripcion": "Cree o edite eventos de emergencia y administre las unidades de maquinaria desplegadas en cada evento.",
+                "tabla": "Emergencias · Maquinarias_desplegadas",
+                "acciones": "Crear y editar",
+            },
+            {
+                "slug": "cuadrillas",
+                "icono": "cuadrillas",
+                "etiqueta": "04 · Equipos",
+                "titulo": "Agregar cuadrillas",
+                "descripcion": "Registre y actualice las cuadrillas operativas disponibles para atender órdenes de trabajo.",
+                "tabla": "Cuadrillas",
+                "acciones": "Crear y editar",
+            },
+            {
+                "slug": "maquinaria",
+                "icono": "maquinaria",
+                "etiqueta": "05 · Flota",
+                "titulo": "Agregar maquinaria",
+                "descripcion": "Agregue o edite los modelos de maquinaria municipal disponibles para despliegues y emergencias.",
+                "tabla": "Maquinarias",
+                "acciones": "Crear y editar",
+            },
+        ],
+    },
+    {
+        "titulo": "Finanzas e indicadores de referencia",
+        "subtitulo": "2 módulos",
+        "clase_grid": "proc-grid-2",
+        "acento": "naranja",
+        "opciones": [
+            {
+                "slug": "ahorros",
+                "icono": "ahorros",
+                "etiqueta": "06 · Finanzas",
+                "titulo": "Adjuntar valor de gasto final",
+                "descripcion": "Registre movimientos para sumar o restar valores reales en el cálculo de ahorros por reprocesos.",
+                "tabla": "Ahorro_Reprocesos_Movimientos",
+                "acciones": "Sumar / restar ahorros",
+            },
+            {
+                "slug": "tiempos-respuesta",
+                "icono": "tiempos",
+                "etiqueta": "07 · Referencia",
+                "titulo": "Ajustar tiempos de respuesta",
+                "descripcion": "Configure los tiempos históricos de respuesta por departamento usados para comparar el rendimiento.",
+                "tabla": "Respuesta_Viejo",
+                "acciones": "Editar tiempos base",
+            },
+        ],
+    },
+]
+
+PROCESOS_ADMIN_POR_SLUG = {
+    item["slug"]: item
+    for grupo in PROCESOS_ADMIN_GRUPOS
+    for item in grupo["opciones"]
+}
+
+
+@app.route("/admin/procesos")
+@solo_admin
+def admin_procesos():
+    return render_template("admin_procesos.html", grupos=PROCESOS_ADMIN_GRUPOS)
+
+
+@app.route("/admin/procesos/usuarios", methods=["GET", "POST"])
+@solo_admin
+def admin_usuarios():
+    errores = []
+    valores = {
+        "rol": "",
+        "nombre": "",
+        "apellido": "",
+        "correo": "",
+        "id_departamento": "",
+        "usuario": "",
+    }
+    if request.method == "POST":
+        valores = {
+            "rol": request.form.get("rol", "").strip(),
+            "nombre": request.form.get("nombre", "").strip(),
+            "apellido": request.form.get("apellido", "").strip(),
+            "correo": request.form.get("correo", "").strip(),
+            "id_departamento": request.form.get("id_departamento", "").strip(),
+            "usuario": request.form.get("usuario", "").strip(),
+        }
+        clave = request.form.get("clave", "")
+        creado, errores = datos.crear_usuario_con_credenciales(
+            valores["rol"],
+            valores["nombre"],
+            valores["apellido"],
+            valores["correo"],
+            valores["id_departamento"],
+            valores["usuario"],
+            clave,
+        )
+        if creado:
+            flash(
+                f"Usuario {creado['nombre']} creado correctamente ({creado['id']} · {creado['credencial_id']}).",
+                "ok",
+            )
+            return redirect(url_for("admin_usuarios"))
+
+    return render_template(
+        "admin_usuarios.html",
+        roles=datos.ROLES_USUARIO_OPCIONES,
+        departamentos=datos.listar_departamentos_bd(),
+        usuarios=datos.listar_usuarios_bd(),
+        valores=valores,
+        errores=errores,
+    )
+
+
+@app.route("/admin/procesos/categorias", methods=["GET", "POST"])
+@solo_admin
+def admin_categorias():
+    errores = []
+    valores = {"nombre": "", "prioridad": "", "id_departamento": ""}
+    if request.method == "POST":
+        valores = {
+            "nombre": request.form.get("nombre", "").strip(),
+            "prioridad": request.form.get("prioridad", "").strip(),
+            "id_departamento": request.form.get("id_departamento", "").strip(),
+        }
+        creada, errores = datos.crear_categoria_bd(
+            valores["nombre"],
+            valores["prioridad"],
+            valores["id_departamento"],
+        )
+        if creada:
+            flash(
+                f"Categoría '{creada['nombre']}' creada correctamente ({creada['id']}).",
+                "ok",
+            )
+            return redirect(url_for("admin_categorias"))
+
+    return render_template(
+        "admin_categorias.html",
+        prioridades=datos.PRIORIDADES,
+        departamentos=datos.listar_departamentos_bd(),
+        categorias=datos.listar_categorias_bd(),
+        valores=valores,
+        errores=errores,
+    )
+
+
+@app.route("/admin/procesos/maquinaria", methods=["GET", "POST"])
+@solo_admin
+def admin_maquinaria():
+    errores = []
+    valores = {"modelo": ""}
+    if request.method == "POST":
+        valores = {"modelo": request.form.get("modelo", "").strip()}
+        creada, errores = datos.crear_maquinaria_bd(valores["modelo"])
+        if creada:
+            flash(f"Maquinaria '{creada['modelo']}' registrada correctamente ({creada['id']}).", "ok")
+            return redirect(url_for("admin_maquinaria"))
+    return render_template(
+        "admin_maquinaria.html",
+        maquinarias=datos.listar_maquinarias_bd(),
+        valores=valores,
+        errores=errores,
+        editando=None,
+    )
+
+
+@app.route("/admin/procesos/maquinaria/<mid>/editar", methods=["GET", "POST"])
+@solo_admin
+def admin_maquinaria_editar(mid):
+    editando = datos.obtener_maquinaria_bd(mid) or abort(404)
+    errores = []
+    valores = {"modelo": editando["modelo"]}
+    if request.method == "POST":
+        valores = {"modelo": request.form.get("modelo", "").strip()}
+        actualizada, errores = datos.actualizar_maquinaria_bd(mid, valores["modelo"])
+        if actualizada:
+            flash(f"Maquinaria {actualizada['id']} actualizada a '{actualizada['modelo']}'.", "ok")
+            return redirect(url_for("admin_maquinaria"))
+    return render_template(
+        "admin_maquinaria.html",
+        maquinarias=datos.listar_maquinarias_bd(),
+        valores=valores,
+        errores=errores,
+        editando=editando,
+    )
+
+
+@app.route("/admin/procesos/cuadrillas", methods=["GET", "POST"])
+@solo_admin
+def admin_cuadrillas():
+    errores = []
+    valores = {"nombre": ""}
+    if request.method == "POST":
+        valores = {"nombre": request.form.get("nombre", "").strip()}
+        creada, errores = datos.crear_cuadrilla_bd(valores["nombre"])
+        if creada:
+            flash(f"Cuadrilla '{creada['nombre']}' registrada correctamente ({creada['id']}).", "ok")
+            return redirect(url_for("admin_cuadrillas"))
+    return render_template(
+        "admin_cuadrillas.html",
+        cuadrillas=datos.listar_cuadrillas_bd(),
+        valores=valores,
+        errores=errores,
+        editando=None,
+    )
+
+
+@app.route("/admin/procesos/cuadrillas/<cid>/editar", methods=["GET", "POST"])
+@solo_admin
+def admin_cuadrillas_editar(cid):
+    editando = datos.obtener_cuadrilla_bd(cid) or abort(404)
+    errores = []
+    valores = {"nombre": editando["nombre"]}
+    if request.method == "POST":
+        valores = {"nombre": request.form.get("nombre", "").strip()}
+        actualizada, errores = datos.actualizar_cuadrilla_bd(cid, valores["nombre"])
+        if actualizada:
+            flash(f"Cuadrilla {actualizada['id']} actualizada a '{actualizada['nombre']}'.", "ok")
+            return redirect(url_for("admin_cuadrillas"))
+    return render_template(
+        "admin_cuadrillas.html",
+        cuadrillas=datos.listar_cuadrillas_bd(),
+        valores=valores,
+        errores=errores,
+        editando=editando,
+    )
+
+
+@app.route("/admin/procesos/emergencias", methods=["GET", "POST"])
+@solo_admin
+def admin_emergencias():
+    errores = []
+    valores = {
+        "tipo": "",
+        "nombre_evento": "",
+        "fecha_inicio": datetime.now().strftime("%Y-%m-%dT%H:%M"),
+        "fecha_fin": "",
+        "zona_vulnerable_afectada": "",
+    }
+    if request.method == "POST":
+        valores = {
+            "tipo": request.form.get("tipo", "").strip(),
+            "nombre_evento": request.form.get("nombre_evento", "").strip(),
+            "fecha_inicio": request.form.get("fecha_inicio", "").strip(),
+            "fecha_fin": request.form.get("fecha_fin", "").strip(),
+            "zona_vulnerable_afectada": request.form.get("zona_vulnerable_afectada", "").strip(),
+        }
+        creada, errores = datos.crear_emergencia_bd(
+            valores["tipo"],
+            valores["nombre_evento"],
+            valores["fecha_inicio"],
+            valores["fecha_fin"],
+            valores["zona_vulnerable_afectada"],
+        )
+        if creada:
+            flash(f"Emergencia '{creada['nombre_evento']}' registrada correctamente ({creada['id']}).", "ok")
+            return redirect(url_for("admin_emergencias"))
+
+    return render_template(
+        "admin_emergencias.html",
+        tipos=datos.TIPOS_EMERGENCIA,
+        zonas=datos.listar_zonas_bd(),
+        emergencias=datos.listar_emergencias_bd(),
+        valores=valores,
+        errores=errores,
+        editando=None,
+    )
+
+
+@app.route("/admin/procesos/emergencias/<eid>/editar", methods=["GET", "POST"])
+@solo_admin
+def admin_emergencias_editar(eid):
+    editando = datos.obtener_emergencia_bd(eid) or abort(404)
+    errores = []
+    valores = {
+        "tipo": editando["tipo"],
+        "nombre_evento": editando["nombre_evento"],
+        "fecha_inicio": editando["fecha_inicio_input"],
+        "fecha_fin": editando["fecha_fin_input"],
+        "zona_vulnerable_afectada": editando["zona"],
+    }
+    if request.method == "POST":
+        valores = {
+            "tipo": request.form.get("tipo", "").strip(),
+            "nombre_evento": request.form.get("nombre_evento", "").strip(),
+            "fecha_inicio": request.form.get("fecha_inicio", "").strip(),
+            "fecha_fin": request.form.get("fecha_fin", "").strip(),
+            "zona_vulnerable_afectada": request.form.get("zona_vulnerable_afectada", "").strip(),
+        }
+        actualizada, errores = datos.actualizar_emergencia_bd(
+            eid,
+            valores["tipo"],
+            valores["nombre_evento"],
+            valores["fecha_inicio"],
+            valores["fecha_fin"],
+            valores["zona_vulnerable_afectada"],
+        )
+        if actualizada:
+            flash(f"Emergencia {actualizada['id']} actualizada correctamente.", "ok")
+            return redirect(url_for("admin_emergencias"))
+
+    return render_template(
+        "admin_emergencias.html",
+        tipos=datos.TIPOS_EMERGENCIA,
+        zonas=datos.listar_zonas_bd(),
+        emergencias=datos.listar_emergencias_bd(),
+        valores=valores,
+        errores=errores,
+        editando=editando,
+    )
+
+
+@app.route("/admin/procesos/<slug>")
+@solo_admin
+def admin_proceso_detalle(slug):
+    proceso = PROCESOS_ADMIN_POR_SLUG.get(slug) or abort(404)
+    return render_template("admin_proceso_detalle.html", proceso=proceso)
 
 # ===========================================================================
 # INSPECTOR

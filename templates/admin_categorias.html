@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block titulo %} - Crear nueva categoría{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Procesos administrativos{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('admin_procesos') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">02 · Catálogo · Solo Administrador</span>
+                <h2>Crear nueva categoría</h2>
+                <p>Agregue un nuevo tipo de incidencia en <code>dbo.Categorias</code> asignándole su prioridad y departamento responsable.</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">ID Categoría: automático (CAT-2026-000XXX)</span>
+            </div>
+        </div>
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">Datos de la categoría (dbo.Categorias)</h3>
+                <div class="form-grid-2">
+                    <label class="campo-full" for="nombre">
+                        Nombre de la categoría
+                        <input id="nombre" name="nombre" type="text" value="{{ valores.nombre }}" maxlength="150"
+                               placeholder="Ej. Alcantarilla obstruida" autocomplete="off" data-lpignore="true"
+                               data-1p-ignore="true" data-bwignore="true" data-protonpass-ignore="true"
+                               data-form-type="other" required>
+                        <span class="campo-ayuda">Campo obligatorio (entre 2 y 150 caracteres).</span>
+                    </label>
+
+                    <label for="prioridad">
+                        Prioridad
+                        <select id="prioridad" name="prioridad" required>
+                            <option value="">Seleccione una prioridad</option>
+                            {% for p in prioridades %}
+                            <option value="{{ p }}" {{ 'selected' if valores.prioridad == p }}>{{ p }}</option>
+                            {% endfor %}
+                        </select>
+                        <span class="campo-ayuda">Solo se permiten los niveles Alta, Media o Baja.</span>
+                    </label>
+
+                    <label for="id_departamento">
+                        Departamento
+                        <select id="id_departamento" name="id_departamento" required>
+                            <option value="">Seleccione un departamento</option>
+                            {% for d in departamentos %}
+                            <option value="{{ d.id }}" {{ 'selected' if valores.id_departamento == d.id }}>{{ d.nombre }}</option>
+                            {% endfor %}
+                        </select>
+                        <span class="campo-ayuda">Seleccione el nombre del departamento; se guardará su código automáticamente.</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">Guardar categoría</button>
+                <a class="btn btn-gris" href="{{ url_for('admin_procesos') }}">Cancelar</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <h3>Categorías registradas en la base de datos</h3>
+            <span class="admin-pill" id="conteo-categorias">{{ categorias|length }} de {{ categorias|length }} registradas</span>
+        </div>
+
+        <div class="admin-filtros" aria-label="Filtros de categorías">
+            <label for="f-cat-depto">
+                Departamento
+                <select id="f-cat-depto">
+                    <option value="">Todos los departamentos</option>
+                    {% for d in departamentos %}
+                    <option value="{{ d.id }}">{{ d.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label for="f-cat-prio">
+                Prioridad
+                <select id="f-cat-prio">
+                    <option value="">Todas</option>
+                    {% for p in prioridades %}
+                    <option value="{{ p|lower }}">{{ p }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label for="f-cat-nombre">
+                Nombre
+                <input id="f-cat-nombre" type="text" placeholder="Buscar categoría..." autocomplete="off">
+            </label>
+            <label for="f-cat-id">
+                ID Categoría
+                <input id="f-cat-id" type="text" placeholder="Ej. CAT-2026-000031" autocomplete="off">
+            </label>
+            <button type="button" class="btn btn-gris" id="f-cat-limpiar">Limpiar</button>
+        </div>
+
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID Categoría</th>
+                        <th>Nombre</th>
+                        <th>Prioridad</th>
+                        <th>Departamento</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-categorias">
+                {% for c in categorias %}
+                    <tr data-id="{{ c.id|lower }}" data-nombre="{{ c.nombre|lower }}" data-prio="{{ c.prioridad|lower }}" data-depto="{{ c.depto_id }}">
+                        <td><span class="proc-tabla">{{ c.id }}</span></td>
+                        <td><strong>{{ c.nombre }}</strong></td>
+                        <td><span class="prio-badge prio-{{ c.prioridad|lower }}">{{ c.prioridad }}</span></td>
+                        <td>{{ c.depto }}</td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="4" class="vacio">No hay categorías registradas todavía.</td></tr>
+                {% endfor %}
+                    <tr id="fila-cat-vacia" hidden><td colspan="4" class="vacio">Ninguna categoría coincide con los filtros aplicados.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<script>
+const fCatDepto = document.getElementById("f-cat-depto");
+const fCatPrio = document.getElementById("f-cat-prio");
+const fCatNombre = document.getElementById("f-cat-nombre");
+const fCatId = document.getElementById("f-cat-id");
+const fCatLimpiar = document.getElementById("f-cat-limpiar");
+const filasCat = Array.from(document.querySelectorAll("#tbody-categorias tr[data-id]"));
+const filaCatVacia = document.getElementById("fila-cat-vacia");
+const conteoCat = document.getElementById("conteo-categorias");
+
+function normCat(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+function filtrarCategorias() {
+    const depto = fCatDepto.value;
+    const prio = fCatPrio.value;
+    const nombre = normCat(fCatNombre.value);
+    const cid = normCat(fCatId.value);
+    let visibles = 0;
+
+    filasCat.forEach((tr) => {
+        const okDepto = !depto || tr.dataset.depto === depto;
+        const okPrio = !prio || tr.dataset.prio === prio;
+        const okNombre = !nombre || normCat(tr.dataset.nombre).includes(nombre);
+        const okId = !cid || normCat(tr.dataset.id).includes(cid);
+        const mostrar = okDepto && okPrio && okNombre && okId;
+        tr.hidden = !mostrar;
+        if (mostrar) visibles++;
+    });
+
+    if (filaCatVacia) filaCatVacia.hidden = visibles > 0 || filasCat.length === 0;
+    if (conteoCat) conteoCat.textContent = `${visibles} de ${filasCat.length} registradas`;
+}
+
+[fCatDepto, fCatPrio, fCatNombre, fCatId].forEach((el) => el && el.addEventListener("input", filtrarCategorias));
+if (fCatLimpiar) {
+    fCatLimpiar.addEventListener("click", () => {
+        fCatDepto.value = "";
+        fCatPrio.value = "";
+        fCatNombre.value = "";
+        fCatId.value = "";
+        filtrarCategorias();
+    });
+}
+</script>
+{% endblock %}

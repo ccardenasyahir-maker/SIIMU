@@ -1,20 +1,64 @@
 {% extends "base.html" %}
-{% from "_iconos.html" import admin, inspector, empleado, ciudadano %}
+{% from "_iconos.html" import ic_rol_admin, ic_rol_inspector, ic_rol_empleado, ic_rol_ciudadano %}
 {% block clase %}pagina-inicio{% endblock %}
-{% block subtitulo %}Seleccione cómo desea ingresar{% endblock %}
+{% block subtitulo_clase %}nombre-sistema{% endblock %}
+{% block subtitulo %}Sistema de Inspección de Incidencias y Mantenimiento Urbano{% endblock %}
 {% block contenido %}
-<div class="rejilla">
-    <a class="tarjeta t-naranja" href="{{ url_for('login', rol='admin') }}">
-        <h2>Administrador</h2>{{ admin() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
-    </a>
-    <a class="tarjeta t-verde" href="{{ url_for('login', rol='inspector') }}">
-        <h2>Inspector</h2>{{ inspector() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
-    </a>
-    <a class="tarjeta t-amarillo" href="{{ url_for('login', rol='empleado') }}">
-        <h2>Empleados</h2>{{ empleado() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
-    </a>
-    <a class="tarjeta t-rojo" href="{{ url_for('login', rol='ciudadano') }}">
-        <h2>Ciudadanos</h2>{{ ciudadano() }}<span class="entrar"><span>Ingresar</span><span aria-hidden="true">-&gt;</span></span>
-    </a>
-</div>
+<section class="portal-wrap">
+    <div class="portal-bienvenida">
+        <span class="portal-chip"><i aria-hidden="true"></i>Alcaldía Municipal de El Progreso, Yoro</span>
+        <h2>Bienvenido al portal SIIMU</h2>
+        <p>Seleccione una opción de ingreso según su perfil para acceder a las herramientas del sistema.</p>
+    </div>
+
+    <div class="portal-grid">
+        <a class="rol-card rc-naranja" href="{{ url_for('login', rol='admin') }}">
+            <div class="rol-card-top">
+                <span class="rol-ico">{{ ic_rol_admin() }}</span>
+                <span class="rol-tag">Con usuario</span>
+            </div>
+            <h3>Administrador</h3>
+            <p>Supervisión general, mapa de incidencias, rutas, reportes y procesos administrativos.</p>
+            <span class="rol-entrar"><span>Ingresar</span><span aria-hidden="true">→</span></span>
+        </a>
+
+        <a class="rol-card rc-verde" href="{{ url_for('login', rol='inspector') }}">
+            <div class="rol-card-top">
+                <span class="rol-ico">{{ ic_rol_inspector() }}</span>
+                <span class="rol-tag">Con usuario</span>
+            </div>
+            <h3>Inspector</h3>
+            <p>Registro de incidencias en campo, control de visitas programadas y auditorías.</p>
+            <span class="rol-entrar"><span>Ingresar</span><span aria-hidden="true">→</span></span>
+        </a>
+
+        <a class="rol-card rc-dorado" href="{{ url_for('login', rol='empleado') }}">
+            <div class="rol-card-top">
+                <span class="rol-ico">{{ ic_rol_empleado() }}</span>
+                <span class="rol-tag">Con usuario</span>
+            </div>
+            <h3>Empleados</h3>
+            <p>Atención departamental de incidencias, envío de cuadrillas y contrarreportes.</p>
+            <span class="rol-entrar"><span>Ingresar</span><span aria-hidden="true">→</span></span>
+        </a>
+
+        <a class="rol-card rc-rojo" href="{{ url_for('login', rol='ciudadano') }}">
+            <div class="rol-card-top">
+                <span class="rol-ico">{{ ic_rol_ciudadano() }}</span>
+                <span class="rol-tag">Acceso directo</span>
+            </div>
+            <h3>Ciudadanos</h3>
+            <p>Consulte el mapa público de incidencias municipales y canales de contacto sin iniciar sesión.</p>
+            <span class="rol-entrar"><span>Entrar al mapa</span><span aria-hidden="true">→</span></span>
+        </a>
+    </div>
+</section>
+{% endblock %}
+{% block pie %}
+<footer class="pie-municipal">
+    <div class="pie-contenido">
+        <span class="pie-lema">El Progreso debe continuar</span>
+        <span class="pie-meta">SIIMU · Alcaldía Municipal de El Progreso, Yoro</span>
+    </div>
+</footer>
 {% endblock %}

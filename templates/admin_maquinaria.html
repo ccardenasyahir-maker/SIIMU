@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block titulo %} - {{ 'Editar maquinaria' if editando else 'Agregar maquinaria' }}{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Procesos administrativos{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('admin_procesos') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">05 · Flota · Solo Administrador</span>
+                <h2>{{ 'Editar maquinaria' if editando else 'Agregar maquinaria' }}</h2>
+                <p>{{ 'Actualice el modelo registrado en' if editando else 'Registre un nuevo modelo de maquinaria municipal en' }} <code>dbo.Maquinarias</code>.</p>
+            </div>
+            <div class="admin-id-badges">
+                {% if editando %}
+                    <span class="proc-tabla">Editando ID: {{ editando.id }}</span>
+                {% else %}
+                    <span class="proc-tabla">ID Maquinaria: automático (MQR-2026-000XXX)</span>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija el siguiente campo antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">Datos de la maquinaria (dbo.Maquinarias)</h3>
+                <div class="form-grid-2">
+                    <label class="campo-full" for="modelo">
+                        Modelo / Nombre de la maquinaria
+                        <input id="modelo" name="modelo" type="text" value="{{ valores.modelo }}" maxlength="150"
+                               placeholder="Ej. Retroexcavadora Caterpillar 420F" autocomplete="off"
+                               data-lpignore="true" data-1p-ignore="true" data-bwignore="true"
+                               data-protonpass-ignore="true" data-form-type="other" required>
+                        <span class="campo-ayuda">Campo obligatorio (entre 2 y 150 caracteres).</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">{{ 'Guardar cambios' if editando else 'Guardar maquinaria' }}</button>
+                {% if editando %}
+                    <a class="btn btn-gris" href="{{ url_for('admin_maquinaria') }}">Cancelar edición</a>
+                {% else %}
+                    <a class="btn btn-gris" href="{{ url_for('admin_procesos') }}">Cancelar</a>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <h3>Maquinarias registradas en la base de datos</h3>
+            <span class="admin-pill" id="conteo-maq">{{ maquinarias|length }} de {{ maquinarias|length }} registradas</span>
+        </div>
+
+        <div class="admin-filtros" aria-label="Filtros de maquinarias">
+            <label for="f-maq-modelo">
+                Modelo
+                <input id="f-maq-modelo" type="text" placeholder="Buscar por modelo..." autocomplete="off">
+            </label>
+            <label for="f-maq-id">
+                ID Maquinaria
+                <input id="f-maq-id" type="text" placeholder="Ej. MQR-2026-000001" autocomplete="off">
+            </label>
+            <button type="button" class="btn btn-gris" id="f-maq-limpiar">Limpiar</button>
+        </div>
+
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID Maquinaria</th>
+                        <th>Modelo</th>
+                        <th style="width:110px">Acción</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-maq">
+                {% for m in maquinarias %}
+                    <tr data-id="{{ m.id|lower }}" data-modelo="{{ m.modelo|lower }}">
+                        <td><span class="proc-tabla">{{ m.id }}</span></td>
+                        <td><strong>{{ m.modelo }}</strong></td>
+                        <td><a class="proc-accion" href="{{ url_for('admin_maquinaria_editar', mid=m.id) }}">✎ Editar</a></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="3" class="vacio">Todavía no hay maquinarias registradas.</td></tr>
+                {% endfor %}
+                    <tr id="fila-maq-vacia" hidden><td colspan="3" class="vacio">Ninguna maquinaria coincide con los filtros aplicados.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<script>
+const fMaqModelo = document.getElementById("f-maq-modelo");
+const fMaqId = document.getElementById("f-maq-id");
+const fMaqLimpiar = document.getElementById("f-maq-limpiar");
+const filasMaq = Array.from(document.querySelectorAll("#tbody-maq tr[data-id]"));
+const filaMaqVacia = document.getElementById("fila-maq-vacia");
+const conteoMaq = document.getElementById("conteo-maq");
+
+function normMaq(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+function filtrarMaquinarias() {
+    const mod = normMaq(fMaqModelo.value);
+    const mid = normMaq(fMaqId.value);
+    let visibles = 0;
+
+    filasMaq.forEach((tr) => {
+        const mostrar = (!mod || normMaq(tr.dataset.modelo).includes(mod))
+                     && (!mid || normMaq(tr.dataset.id).includes(mid));
+        tr.hidden = !mostrar;
+        if (mostrar) visibles++;
+    });
+
+    if (filaMaqVacia) filaMaqVacia.hidden = visibles > 0 || filasMaq.length === 0;
+    if (conteoMaq) conteoMaq.textContent = `${visibles} de ${filasMaq.length} registradas`;
+}
+
+[fMaqModelo, fMaqId].forEach((el) => el && el.addEventListener("input", filtrarMaquinarias));
+if (fMaqLimpiar) {
+    fMaqLimpiar.addEventListener("click", () => {
+        fMaqModelo.value = "";
+        fMaqId.value = "";
+        filtrarMaquinarias();
+    });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titulo %} - {{ proceso.titulo }}{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo %}Procesos administrativos{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('admin_procesos') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="proc-detalle">
+    <span class="admin-badge">Solo Administrador · {{ proceso.etiqueta }}</span>
+    <h2>{{ proceso.titulo }}</h2>
+    <p>{{ proceso.descripcion }}</p>
+
+    <div class="proc-detalle-meta">
+        <span class="proc-tabla">Tabla(s) BD: {{ proceso.tabla }}</span>
+        <span class="admin-pill">{{ proceso.acciones }}</span>
+    </div>
+
+    <div class="resumen">
+        <strong>Módulo listo para implementación:</strong> la ruta y la validación exclusiva de administrador ya están activas. En el siguiente paso conectaremos el formulario y las operaciones CRUD contra SQL Server.
+    </div>
+
+    <div class="acciones" style="margin-top:22px; margin-bottom:0">
+        <a class="btn" href="{{ url_for('admin_procesos') }}">← Volver a Procesos administrativos</a>
+    </div>
+</section>
+{% endblock %}

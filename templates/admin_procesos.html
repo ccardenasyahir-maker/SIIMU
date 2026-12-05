@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import ic_usuarios, ic_emergencias, ic_ahorros, ic_categorias, ic_cuadrillas, ic_maquinaria, ic_tiempos %}
+{% block titulo %} - Procesos administrativos{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo %}Procesos administrativos{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('panel') }}">← Volver</a>{% endblock %}
+
+{% macro icono_proceso(nombre) -%}
+    {%- if nombre == 'usuarios' -%}{{ ic_usuarios() }}
+    {%- elif nombre == 'emergencias' -%}{{ ic_emergencias() }}
+    {%- elif nombre == 'ahorros' -%}{{ ic_ahorros() }}
+    {%- elif nombre == 'categorias' -%}{{ ic_categorias() }}
+    {%- elif nombre == 'cuadrillas' -%}{{ ic_cuadrillas() }}
+    {%- elif nombre == 'maquinaria' -%}{{ ic_maquinaria() }}
+    {%- elif nombre == 'tiempos' -%}{{ ic_tiempos() }}
+    {%- endif -%}
+{%- endmacro %}
+
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-hero">
+        <div class="admin-hero-info">
+            <span class="admin-badge">Solo Administrador</span>
+            <h2>Procesos administrativos</h2>
+            <p>Administre los catálogos, usuarios y parámetros clave de la base de datos. Ningún otro rol tiene acceso a estos módulos.</p>
+        </div>
+    </div>
+
+    <div class="proc-grupos">
+        {% for grupo in grupos %}
+        <div>
+            <div class="admin-sec-head">
+                <h3>{{ grupo.titulo }}</h3>
+                <span>{{ grupo.subtitulo }}</span>
+            </div>
+            <div class="proc-grid {{ grupo.clase_grid }}">
+                {% for item in grupo.opciones %}
+                <a class="proc-card" href="{{ url_for('admin_proceso_detalle', slug=item.slug) }}">
+                    <div class="proc-card-head">
+                        <span class="proc-ico {{ 'alt' if grupo.acento == 'dorado' else '' }}">
+                            {{ icono_proceso(item.icono) }}
+                        </span>
+                        <span class="proc-num">{{ item.etiqueta }}</span>
+                    </div>
+                    <div>
+                        <h4>{{ item.titulo }}</h4>
+                        <p>{{ item.descripcion }}</p>
+                    </div>
+                    <div class="proc-card-foot">
+                        <span class="proc-tabla">{{ item.tabla }}</span>
+                        <span class="proc-accion">Abrir →</span>
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}

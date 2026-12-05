@@ -1,34 +1,42 @@
 {% extends "base.html" %}
-{% set colores = {'admin': 'var(--naranja)', 'inspector': 'var(--verde)', 'empleado': 'var(--amarillo)', 'ciudadano': 'var(--rojo)'} %}
+{% from "_iconos.html" import ic_rol_admin, ic_rol_inspector, ic_rol_empleado %}
 {% block titulo %} - Ingreso {{ ROLES[rol] }}{% endblock %}
-{% block subtitulo %}{{ ROLES[rol] }}{% endblock %}
-{% block volver %}<a class="btn-volver" href="{{ url_for('inicio') }}">← Volver</a>{% endblock %}
+{% block clase %}pagina-login{% endblock %}
+{% block subtitulo_clase %}nombre-sistema{% endblock %}
+{% block subtitulo %}Sistema de Inspección de Incidencias y Mantenimiento Urbano{% endblock %}
+{% block volver_publico %}<a class="btn-volver" href="{{ url_for('inicio') }}">← Volver</a>{% endblock %}
 {% block contenido %}
-<section class="caja">
-    <div class="barra-rol" style="background: {{ colores[rol] }}"></div>
-    <h2>Ingreso de {{ ROLES[rol]|lower }}</h2>
-    {% if rol == 'ciudadano' %}
-        <p class="ayuda">Escriba su nombre y número de identidad para consultar el mapa.</p>
-    {% else %}
-        <p class="ayuda">Use el usuario y la contraseña que le entregó Recursos Humanos.</p>
-    {% endif %}
+<section class="login-shell">
+    <div class="login-card lc-{{ rol }}">
+        <div class="login-head">
+            <span class="rol-ico">
+                {% if rol == 'admin' %}{{ ic_rol_admin() }}
+                {% elif rol == 'inspector' %}{{ ic_rol_inspector() }}
+                {% else %}{{ ic_rol_empleado() }}{% endif %}
+            </span>
+            <div>
+                <h2>Ingreso de {{ ROLES[rol]|lower }}</h2>
+                <p>Use las credenciales entregadas por Recursos Humanos.</p>
+            </div>
+        </div>
 
-    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+        {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
 
-    <form method="post" novalidate>
-        {% if rol == 'ciudadano' %}
-            <label for="nombre">Nombre completo</label>
-            <input id="nombre" name="nombre" type="text" placeholder="Ej. María Fernanda López" autocomplete="name" required>
-            <label for="identidad">Número de identidad</label>
-            <input id="identidad" name="identidad" type="text" inputmode="numeric" placeholder="0801-1990-12345" maxlength="15" required>
-            <p class="nota">Su identidad solo se usa para validar el ingreso; no se guarda.</p>
-        {% else %}
+        <form method="post" novalidate>
             <label for="usuario">Usuario</label>
-            <input id="usuario" name="usuario" type="text" value="{{ usuario_previo or '' }}" autocomplete="username" required>
+            <input id="usuario" name="usuario" type="text" value="{{ usuario_previo or '' }}" placeholder="Ej. nombre.apellido" autocomplete="username" required>
             <label for="clave">Contraseña</label>
-            <input id="clave" name="clave" type="password" autocomplete="current-password" required>
-        {% endif %}
-        <button class="btn" type="submit">Ingresar</button>
-    </form>
+            <input id="clave" name="clave" type="password" placeholder="Ingrese su contraseña" autocomplete="current-password" required>
+            <button class="btn" type="submit">Ingresar al sistema</button>
+        </form>
+    </div>
 </section>
+{% endblock %}
+{% block pie %}
+<footer class="pie-municipal">
+    <div class="pie-contenido">
+        <span class="pie-lema">El Progreso debe continuar</span>
+        <span class="pie-meta">SIIMU · Alcaldía Municipal de El Progreso, Yoro</span>
+    </div>
+</footer>
 {% endblock %}
