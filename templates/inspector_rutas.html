@@ -82,6 +82,11 @@
         {% else %}
         <p class="vacio">{{ 'No tiene rutas asignadas pendientes.' if modo == 'pendientes' else 'Todavía no ha completado ninguna ruta.' }}</p>
         {% endfor %}
+
+        <div class="insp-pie-discreto">
+            <span>Monitoreo trimestral especial:</span>
+            <a class="link-discreto-rio" href="{{ url_for('inspector_rio_ulua') }}">Registrar nivel del Río Ulúa →</a>
+        </div>
     </div>
 </section>
 {% endblock %}

@@ -1021,6 +1021,20 @@ input[type="file"] { padding: 9px; background: #fff; }
     background: #f8fafc;
 }
 
+/* Acceso discreto al registro trimestral del Río Ulúa (solo inspector) */
+.insp-pie-discreto {
+    margin-top: 18px; padding-top: 12px; border-top: 1px dashed #e2e8f0;
+    display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+    font-size: .8rem; color: #94a3b8;
+}
+.link-discreto-rio {
+    color: #64748b; text-decoration: none; font-weight: 600;
+    transition: color .15s ease;
+}
+.link-discreto-rio:hover { color: #0284c7; text-decoration: underline; }
+.link-discreto-leyenda { font-size: .78rem; opacity: .75; margin-left: 6px; }
+.link-discreto-leyenda:hover { opacity: 1; }
+
 @media (max-width: 680px) {
     .form-grid-2, .antes-despues-fechas, .antes-despues-grid { grid-template-columns: 1fr; }
     .admin-form-card, .admin-table-card { padding: 18px; }

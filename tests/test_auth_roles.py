@@ -118,11 +118,20 @@ def crear_estado_bd_prueba():
             ("INV-2026-000001", "Cemento Portland gris", Decimal("50.00"), "KG"),
             ("INV-2026-000002", "Mezcla asfáltica en frío", Decimal("1.00"), "M3"),
         ],
+        "respuesta_viejo": [
+            ("RPV-2026-000001", "DEP-2026-000001", Decimal("246.50")),
+            ("RPV-2026-000002", "DEP-2026-000002", Decimal("512.25")),
+            ("RPV-2026-000003", "DEP-2026-000003", Decimal("894.75")),
+            ("RPV-2026-000004", "DEP-2026-000004", Decimal("198.00")),
+            ("RPV-2026-000005", "DEP-2026-000005", Decimal("1128.40")),
+            ("RPV-2026-000006", "DEP-2026-000006", Decimal("675.80")),
+        ],
         "auditorias": [],
         "auditorias_fotos": [],
         "rutas_bd": [],
         "rutas_completas": [],
         "rutas_completas_fotos": [],
+        "registro_rio_ulua": [],
     }
 
 
@@ -375,6 +384,38 @@ class CursorFalso:
                     r[0], r[3], r[1], f"{ui[2]} {ui[3]}", r[2], f"{ua[2]} {ua[3]}",
                     r[4], r[5], zonas_map.get(r[5], "-"), r[8], r[9], r[10], r[11],
                 ))
+        elif "datediff(minute, a.fecha_creacion, au.fecha_fin)" in q:
+            cats = {c[0]: c for c in self.estado["categorias"]}
+            acum = {}
+            for a in self.estado["actividades"]:
+                if (a[2] or "").lower() != "terminado":
+                    continue
+                auds_t = [au for au in self.estado["auditorias"] if au[2] == a[0] and (au[4] or "").lower() == "terminado"]
+                if not auds_t:
+                    continue
+                fecha_fin = max(au[1] for au in auds_t)
+                incs = [i for i in self.estado["incidencias"] if i[3] == a[0]]
+                dens = [d for d in self.estado["denuncias"] if d[2] == a[0]]
+                dep = cats[incs[-1][5]][3] if incs else (cats[dens[-1][3]][3] if dens else None)
+                if dep:
+                    hrs = (fecha_fin - a[1]).total_seconds() / 3600.0
+                    acum.setdefault(dep, []).append(hrs)
+            self._resultados = [(dep, sum(vs) / len(vs), len(vs)) for dep, vs in acum.items()]
+        elif "from dbo.respuesta_viejo as rv" in q:
+            self._resultados = [
+                (rv[0], rv[1], DEPARTAMENTOS_SQL[rv[1]], COLORES_DEPTO_SQL[rv[1]], rv[2])
+                for rv in sorted(self.estado["respuesta_viejo"], key=lambda x: x[0])
+            ]
+        elif "select 1 from dbo.respuesta_viejo where id = ?" in q:
+            rid = params[0]
+            self._resultados = [(1,)] if any(rv[0] == rid for rv in self.estado["respuesta_viejo"]) else []
+        elif "update dbo.respuesta_viejo set tiempo_respuesta_horas = ? where id = ?" in q:
+            hrs, rid = params
+            self.estado["respuesta_viejo"] = [
+                (rv[0], rv[1], hrs) if rv[0] == rid else rv
+                for rv in self.estado["respuesta_viejo"]
+            ]
+            self._resultados = []
         elif "from dbo.actividad as a" in q and "where a.id = ?" in q:
             aid = params[0]
             cats = {c[0]: c for c in self.estado["categorias"]}
@@ -509,9 +550,35 @@ class CursorFalso:
                     self._resultados.append((o[0], o[1], o[2], enc_nom, cuas[o[4]], o[5], o[6], o[7]))
         elif "from dbo.inventario order by nombre" in q:
             self._resultados = sorted(self.estado["inventario"], key=lambda x: x[1])
+        elif "select id, nombre, presentacion_cantidad, unidad_medida from dbo.inventario where id = ?" in q:
+            ivid = params[0]
+            iv = next((x for x in self.estado["inventario"] if x[0] == ivid), None)
+            self._resultados = [iv] if iv else []
+        elif "select 1 from dbo.inventario where lower(nombre) = ? and id <> ?" in q:
+            nom, ivid = params
+            self._resultados = [(1,)] if any(x[1].lower() == nom and x[0] != ivid for x in self.estado["inventario"]) else []
+        elif "select 1 from dbo.inventario where lower(nombre) = ?" in q:
+            nom = params[0]
+            self._resultados = [(1,)] if any(x[1].lower() == nom for x in self.estado["inventario"]) else []
+        elif "select id from dbo.inventario where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(x[0],) for x in self.estado["inventario"] if x[0].startswith(pref)]
+        elif "select id from dbo.inventario where id = ?" in q:
+            ivid = params[0]
+            self._resultados = [(ivid,)] if any(x[0] == ivid for x in self.estado["inventario"]) else []
         elif "select 1 from dbo.inventario where id = ?" in q:
             ivid = params[0]
             self._resultados = [(1,)] if any(iv[0] == ivid for iv in self.estado["inventario"]) else []
+        elif "insert into dbo.inventario" in q:
+            self.estado["inventario"].append(tuple(params))
+            self._resultados = []
+        elif "update dbo.inventario set nombre = ?" in q:
+            nom, pres, uni, ivid = params
+            self.estado["inventario"] = [
+                (ivid, nom, pres, uni) if x[0] == ivid else x
+                for x in self.estado["inventario"]
+            ]
+            self._resultados = []
         elif "select id from dbo.orden_trabajo where id like ?" in q:
             pref = params[0].rstrip("%")
             self._resultados = [(o[0],) for o in self.estado["ordenes"] if o[0].startswith(pref)]
@@ -642,6 +709,21 @@ class CursorFalso:
             iid = params[0]
             incs = {i[0] for i in self.estado["incidencias"] if i[1] == iid}
             self._resultados = [(f[1], f[2]) for f in self.estado["incidencias_fotos"] if f[1] in incs]
+        elif "from dbo.registro_rio_ulua as ru" in q:
+            emrs = {e[0]: e[2] for e in self.estado["emergencias"]}
+            self._resultados = []
+            for ru in sorted(self.estado["registro_rio_ulua"], key=lambda x: (x[3], x[0]), reverse=True):
+                ui = usuarios_por_id.get(ru[2])
+                insp_nom = f"{ui[2]} {ui[3]}" if ui else ""
+                self._resultados.append((
+                    ru[0], ru[1], emrs.get(ru[1], ""), ru[2], insp_nom, ru[3], ru[4], ru[5]
+                ))
+        elif "select id from dbo.registro_rio_ulua where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(ru[0],) for ru in self.estado["registro_rio_ulua"] if ru[0].startswith(pref)]
+        elif "insert into dbo.registro_rio_ulua" in q:
+            self.estado["registro_rio_ulua"].append(tuple(params))
+            self._resultados = []
         elif "from dbo.emergencias where tipo = 'maquinaria'" in q:
             self._resultados = [
                 (e[0], e[2], e[5], e[3], e[4])
@@ -1772,6 +1854,149 @@ class PruebasLoginYRoles(unittest.TestCase):
         self.assertIn(foto_antes_ruta, html_fin)
         self.assertIn(foto_despues_ruta, html_fin)
         self.assertLess(html_fin.index("Resumen Antes y Después"), html_fin.index("<h3>Incidencias</h3>"))
+
+    def test_inspector_registro_rio_ulua_emergencia_fija_y_nivel_alerta_10(self):
+        # Precargar emergencia fija EMR-2026-000001
+        self.estado_bd["emergencias"].append((
+            "EMR-2026-000001", "RIO_ULUA", "Crecida histórica del Río Ulúa",
+            datetime(2026, 1, 1, 0, 0), None, "Centro",
+        ))
+
+        # Admin y empleado NO pueden acceder (403)
+        self._login("admin", "carlos.mendoza")
+        self.assertEqual(self.client.get("/inspector/rio-ulua").status_code, 403)
+        self.client.get("/salir")
+        self._login("empleado", "valeria.herrera")
+        self.assertEqual(self.client.get("/inspector/rio-ulua").status_code, 403)
+        self.client.get("/salir")
+
+        # Inspector accede, ve el nombre de EMR-2026-000001, nivel de alerta fijo 10.00 m y acceso discreto en rutas/mapa
+        self.assertEqual(self._login("inspector", "mateo.vargas").status_code, 302)
+        self.assertIn("/inspector/rio-ulua", self.client.get("/inspector/rutas").get_data(as_text=True))
+        self.assertIn("/inspector/rio-ulua", self.client.get("/mapa").get_data(as_text=True))
+
+        r_get = self.client.get("/inspector/rio-ulua")
+        self.assertEqual(r_get.status_code, 200)
+        html = r_get.get_data(as_text=True)
+        self.assertIn("Crecida histórica del Río Ulúa", html)
+        self.assertIn("EMR-2026-000001", html)
+        self.assertIn("10.00 m", html)
+        self.assertIn("RUA-2026-000XXX", html)
+
+        # Rechaza cota vacía o <= 0
+        r_vacio = self.client.post("/inspector/rio-ulua", data={"cota_max_m": ""})
+        self.assertEqual(r_vacio.status_code, 200)
+        self.assertIn("cota máxima", r_vacio.get_data(as_text=True))
+
+        r_neg = self.client.post("/inspector/rio-ulua", data={"cota_max_m": "-3.5"})
+        self.assertEqual(r_neg.status_code, 200)
+        self.assertIn("0.01 y 9999.99", r_neg.get_data(as_text=True))
+
+        # Registra medición válida -> RUA-2026-000001, EMR-2026-000001, USR-2026-000008, cota=11.45, nivel_alerta=10.00
+        # Incluso si alguien intenta mandar otro nivel_alerta_m en el POST, el backend SIEMPRE guarda 10.00
+        r_ok = self.client.post("/inspector/rio-ulua", data={
+            "cota_max_m": "11.45",
+            "nivel_alerta_m": "99.99",
+        }, follow_redirects=False)
+        self.assertEqual(r_ok.status_code, 302)
+        self.assertEqual(len(self.estado_bd["registro_rio_ulua"]), 1)
+        fila = self.estado_bd["registro_rio_ulua"][0]
+        self.assertEqual(fila[0], "RUA-2026-000001")
+        self.assertEqual(fila[1], "EMR-2026-000001")
+        self.assertEqual(fila[2], "USR-2026-000008")
+        self.assertEqual(fila[4], Decimal("11.45"))
+        self.assertEqual(fila[5], Decimal("10.00"))
+
+        html_despues = self.client.get("/inspector/rio-ulua").get_data(as_text=True)
+        self.assertIn("RUA-2026-000001", html_despues)
+        self.assertIn("11.45 m", html_despues)
+        self.assertIn("En alerta", html_despues)
+
+    def test_admin_inventario_y_tiempos_respuesta_viejo(self):
+        # Inspector y empleado no pueden entrar a procesos de inventario ni tiempos de respuesta
+        self._login("inspector", "mateo.vargas")
+        self.assertEqual(self.client.get("/admin/procesos/inventario").status_code, 403)
+        self.assertEqual(self.client.get("/admin/procesos/tiempos-respuesta").status_code, 403)
+        self.client.get("/salir")
+
+        # Admin entra a /admin/procesos y ve el módulo de inventario
+        self.assertEqual(self._login("admin", "carlos.mendoza").status_code, 302)
+        self.assertIn("Agregar artículos al inventario", self.client.get("/admin/procesos").get_data(as_text=True))
+
+        # 1. Inventario: crear INV-2026-000003, rechazar duplicado y editar existente
+        r_inv_get = self.client.get("/admin/procesos/inventario")
+        self.assertEqual(r_inv_get.status_code, 200)
+        self.assertIn("Cemento Portland gris", r_inv_get.get_data(as_text=True))
+
+        r_inv_mal = self.client.post("/admin/procesos/inventario", data={
+            "nombre": "Cemento Portland gris",
+            "presentacion_cantidad": "50.00",
+            "unidad_medida": "kg",
+        })
+        self.assertEqual(r_inv_mal.status_code, 200)
+        self.assertIn("Ya existe un artículo", r_inv_mal.get_data(as_text=True))
+
+        r_inv_ok = self.client.post("/admin/procesos/inventario", data={
+            "nombre": "Pintura de tráfico amarilla",
+            "presentacion_cantidad": "18.92",
+            "unidad_medida": "l",
+        }, follow_redirects=False)
+        self.assertEqual(r_inv_ok.status_code, 302)
+        nuevo = self.estado_bd["inventario"][-1]
+        self.assertEqual(nuevo, ("INV-2026-000003", "Pintura de tráfico amarilla", Decimal("18.92"), "L"))
+
+        r_inv_edit = self.client.post("/admin/procesos/inventario/INV-2026-000003/editar", data={
+            "nombre": "Pintura vial reflectiva",
+            "presentacion_cantidad": "20.00",
+            "unidad_medida": "gal",
+        }, follow_redirects=False)
+        self.assertEqual(r_inv_edit.status_code, 302)
+        editado = next(x for x in self.estado_bd["inventario"] if x[0] == "INV-2026-000003")
+        self.assertEqual(editado, ("INV-2026-000003", "Pintura vial reflectiva", Decimal("20.00"), "GAL"))
+
+        # 2. Tiempos de respuesta (dbo.Respuesta_Viejo): instrucción exacta, promedio SIIMU y edición solo de horas
+        # Simular una actividad terminada de Obras Públicas de exactamente 48 horas para verificar el promedio SIIMU
+        self.estado_bd["actividades"][0] = ("ACT-2026-000001", datetime(2026, 12, 1, 10, 0), "Terminado")
+        self.estado_bd["auditorias"].append((
+            "AUD-2026-000001", datetime(2026, 12, 3, 10, 0), "ACT-2026-000001",
+            "USR-2026-000008", "Terminado", "Cierre verificado",
+        ))
+
+        r_tr_get = self.client.get("/admin/procesos/tiempos-respuesta")
+        self.assertEqual(r_tr_get.status_code, 200)
+        html_tr = r_tr_get.get_data(as_text=True)
+        self.assertIn(
+            "Bienvenido al apartado de tiempo de respuesta, asigne los valores de tiempo de respuesta del ultimo periodo antes de SIIMU",
+            html_tr,
+        )
+        self.assertIn("Obras Públicas", html_tr)
+        self.assertIn("894.75", html_tr)
+        self.assertIn("48.00 h", html_tr)
+
+        # Rechaza valor negativo
+        r_tr_mal = self.client.post("/admin/procesos/tiempos-respuesta", data={
+            "tiempo_RPV-2026-000001": "-10",
+            "tiempo_RPV-2026-000002": "500.00",
+            "tiempo_RPV-2026-000003": "850.00",
+            "tiempo_RPV-2026-000004": "180.00",
+            "tiempo_RPV-2026-000005": "1000.00",
+            "tiempo_RPV-2026-000006": "650.00",
+        })
+        self.assertEqual(r_tr_mal.status_code, 200)
+        self.assertIn("mayor que 0", r_tr_mal.get_data(as_text=True))
+
+        # Guarda actualización de tiempos de respuesta (solo tiempo_respuesta_horas cambia)
+        r_tr_ok = self.client.post("/admin/procesos/tiempos-respuesta", data={
+            "tiempo_RPV-2026-000001": "240.00",
+            "tiempo_RPV-2026-000002": "500.50",
+            "tiempo_RPV-2026-000003": "850.25",
+            "tiempo_RPV-2026-000004": "190.00",
+            "tiempo_RPV-2026-000005": "1100.00",
+            "tiempo_RPV-2026-000006": "660.75",
+        }, follow_redirects=False)
+        self.assertEqual(r_tr_ok.status_code, 302)
+        rpv3 = next(x for x in self.estado_bd["respuesta_viejo"] if x[0] == "RPV-2026-000003")
+        self.assertEqual(rpv3, ("RPV-2026-000003", "DEP-2026-000003", Decimal("850.25")))
 
 
 if __name__ == "__main__":

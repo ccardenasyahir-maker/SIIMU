@@ -64,6 +64,9 @@
     {% for nombre, d in departamentos.items() %}
         <span><i style="background: {{ d.color }}"></i>{{ nombre }}</span>
     {% endfor %}
+    {% if sesion.rol == 'inspector' %}
+        <a class="link-discreto-rio link-discreto-leyenda" href="{{ url_for('inspector_rio_ulua') }}" title="Registro trimestral del nivel del Río Ulúa">· Río Ulúa</a>
+    {% endif %}
 </div>
 {% endif %}
 

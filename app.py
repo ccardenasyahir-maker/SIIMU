@@ -789,7 +789,7 @@ PROCESOS_ADMIN_GRUPOS = [
     },
     {
         "titulo": "Emergencias y recursos de campo",
-        "subtitulo": "4 módulos",
+        "subtitulo": "5 módulos",
         "clase_grid": "proc-grid-2",
         "acento": "dorado",
         "opciones": [
@@ -829,6 +829,15 @@ PROCESOS_ADMIN_GRUPOS = [
                 "tabla": "Maquinarias",
                 "acciones": "Crear y editar",
             },
+            {
+                "slug": "inventario",
+                "icono": "inventario",
+                "etiqueta": "07 · Materiales",
+                "titulo": "Agregar artículos al inventario",
+                "descripcion": "Agregue o actualice materiales, su cantidad de presentación y unidad de medida para las órdenes de trabajo.",
+                "tabla": "Inventario",
+                "acciones": "Crear y editar",
+            },
         ],
     },
     {
@@ -840,7 +849,7 @@ PROCESOS_ADMIN_GRUPOS = [
             {
                 "slug": "ahorros",
                 "icono": "ahorros",
-                "etiqueta": "07 · Finanzas",
+                "etiqueta": "08 · Finanzas",
                 "titulo": "Adjuntar valor de gasto final",
                 "descripcion": "Registre movimientos para sumar o restar valores reales en el cálculo de ahorros por reprocesos.",
                 "tabla": "Ahorro_Reprocesos_Movimientos",
@@ -849,7 +858,7 @@ PROCESOS_ADMIN_GRUPOS = [
             {
                 "slug": "tiempos-respuesta",
                 "icono": "tiempos",
-                "etiqueta": "08 · Referencia",
+                "etiqueta": "09 · Referencia",
                 "titulo": "Ajustar tiempos de respuesta",
                 "descripcion": "Configure los tiempos históricos de respuesta por departamento usados para comparar el rendimiento.",
                 "tabla": "Respuesta_Viejo",
@@ -1202,6 +1211,109 @@ def admin_maquinarias_desplegadas_editar(mdid):
     )
 
 
+@app.route("/admin/procesos/inventario", methods=["GET", "POST"])
+@solo_admin
+def admin_inventario():
+    errores = []
+    valores = {"nombre": "", "presentacion_cantidad": "", "unidad_medida": ""}
+    if request.method == "POST":
+        valores = {
+            "nombre": request.form.get("nombre", "").strip(),
+            "presentacion_cantidad": request.form.get("presentacion_cantidad", "").strip(),
+            "unidad_medida": request.form.get("unidad_medida", "").strip().upper(),
+        }
+        creado, errores = datos.crear_articulo_inventario_bd(
+            valores["nombre"],
+            valores["presentacion_cantidad"],
+            valores["unidad_medida"],
+        )
+        if creado:
+            flash(
+                f"Artículo '{creado['nombre']}' agregado al inventario ({creado['id']} · {creado['presentacion']:.2f} {creado['unidad']}).",
+                "ok",
+            )
+            return redirect(url_for("admin_inventario"))
+
+    inventario = datos.listar_inventario_bd()
+    unidades_existentes = sorted({item["unidad"] for item in inventario if item["unidad"]})
+    unidades_sugeridas = sorted(set(datos.UNIDADES_MEDIDA_SUGERIDAS) | set(unidades_existentes))
+    return render_template(
+        "admin_inventario.html",
+        inventario=inventario,
+        unidades_existentes=unidades_existentes,
+        unidades_sugeridas=unidades_sugeridas,
+        valores=valores,
+        errores=errores,
+        editando=None,
+    )
+
+
+@app.route("/admin/procesos/inventario/<inv_id>/editar", methods=["GET", "POST"])
+@solo_admin
+def admin_inventario_editar(inv_id):
+    editando = datos.obtener_articulo_inventario_bd(inv_id) or abort(404)
+    errores = []
+    valores = {
+        "nombre": editando["nombre"],
+        "presentacion_cantidad": f"{editando['presentacion']:.2f}",
+        "unidad_medida": editando["unidad"],
+    }
+    if request.method == "POST":
+        valores = {
+            "nombre": request.form.get("nombre", "").strip(),
+            "presentacion_cantidad": request.form.get("presentacion_cantidad", "").strip(),
+            "unidad_medida": request.form.get("unidad_medida", "").strip().upper(),
+        }
+        actualizado, errores = datos.actualizar_articulo_inventario_bd(
+            inv_id,
+            valores["nombre"],
+            valores["presentacion_cantidad"],
+            valores["unidad_medida"],
+        )
+        if actualizado:
+            flash(f"Artículo {actualizado['id']} actualizado correctamente.", "ok")
+            return redirect(url_for("admin_inventario"))
+
+    inventario = datos.listar_inventario_bd()
+    unidades_existentes = sorted({item["unidad"] for item in inventario if item["unidad"]})
+    unidades_sugeridas = sorted(set(datos.UNIDADES_MEDIDA_SUGERIDAS) | set(unidades_existentes))
+    return render_template(
+        "admin_inventario.html",
+        inventario=inventario,
+        unidades_existentes=unidades_existentes,
+        unidades_sugeridas=unidades_sugeridas,
+        valores=valores,
+        errores=errores,
+        editando=editando,
+    )
+
+
+@app.route("/admin/procesos/tiempos-respuesta", methods=["GET", "POST"])
+@solo_admin
+def admin_tiempos_respuesta():
+    registros = datos.listar_tiempos_respuesta_bd()
+    errores = []
+    valores = {}
+    if request.method == "POST":
+        for r in registros:
+            campo = f"tiempo_{r['id']}"
+            valores[r["id"]] = request.form.get(campo, "").strip()
+        actualizados, errores = datos.actualizar_tiempos_respuesta_bd(valores)
+        if actualizados:
+            flash(
+                f"Se actualizaron correctamente {actualizados} tiempo(s) de respuesta base en dbo.Respuesta_Viejo.",
+                "ok",
+            )
+            return redirect(url_for("admin_tiempos_respuesta"))
+
+    return render_template(
+        "admin_tiempos_respuesta.html",
+        registros=registros,
+        valores=valores,
+        errores=errores,
+    )
+
+
 @app.route("/admin/procesos/<slug>")
 @solo_admin
 def admin_proceso_detalle(slug):
@@ -1444,6 +1556,41 @@ def inspector_auditoria(aid):
     return render_template(
         "inspector_auditoria.html",
         a=act,
+        valores=valores,
+        errores=errores,
+    )
+
+
+@app.route("/inspector/rio-ulua", methods=["GET", "POST"])
+@solo_inspector
+def inspector_rio_ulua():
+    """
+    Entrada periódica (trimestral) para que un inspector registre la cota máxima
+    del Río Ulúa en dbo.Registro_Rio_Ulua (RUA-2026-000XXX), siempre ligada a
+    EMR-2026-000001 y con nivel_alerta_m fijo en 10.00.
+    """
+    emergencia = datos.obtener_emergencia_rio_ulua_bd()
+    errores = []
+    valores = {"cota_max_m": ""}
+
+    if request.method == "POST":
+        valores["cota_max_m"] = request.form.get("cota_max_m", "").strip()
+        creado, errores = datos.crear_registro_rio_ulua_bd(
+            session["uid"],
+            valores["cota_max_m"],
+        )
+        if creado:
+            flash(
+                f"Registro {creado['id']} guardado ({creado['cota_max_m']:.2f} m · Alerta: {creado['nivel_alerta_m']:.2f} m).",
+                "ok",
+            )
+            return redirect(url_for("inspector_rio_ulua"))
+
+    return render_template(
+        "inspector_rio_ulua.html",
+        emergencia=emergencia,
+        nivel_alerta=float(datos.NIVEL_ALERTA_RIO_ULUA_M),
+        registros=datos.listar_registros_rio_ulua_bd(),
         valores=valores,
         errores=errores,
     )

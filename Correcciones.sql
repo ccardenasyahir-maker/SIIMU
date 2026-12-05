@@ -202,7 +202,7 @@ CREATE TABLE Maquinarias_desplegadas (
         FOREIGN KEY (id_maquinaria) REFERENCES Maquinarias (id)
 );
 
-
+select * from Emergencias
 CREATE TABLE Registro_Rio_Ulua (
     id VARCHAR(30) PRIMARY KEY, -- ej. RUA-2026-000001
     id_emergencia VARCHAR(30) NOT NULL,
@@ -215,8 +215,29 @@ CREATE TABLE Registro_Rio_Ulua (
     CONSTRAINT fk_rio_ulua_inspector
         FOREIGN KEY (id_inspector) REFERENCES Usuarios (id)
 );
+select * from Inventario
+INSERT INTO Registro_Rio_Ulua (
+    id,
+    id_emergencia,
+    id_inspector,
+    fecha_registro,
+    cota_max_m,
+    nivel_alerta_m
+)
+VALUES
+    ('RUA-2026-000001', 'EMR-2026-000001', 'USR-2026-000015', '2024-10-01 08:00:00',  8.45, 10.00),
+    ('RUA-2026-000002', 'EMR-2026-000001', 'USR-2026-000015', '2025-01-01 08:00:00',  5.20, 10.00),
+    ('RUA-2026-000003', 'EMR-2026-000001', 'USR-2026-000015', '2025-04-01 08:00:00',  12.80, 10.00),
+    ('RUA-2026-000004', 'EMR-2026-000001', 'USR-2026-000015', '2025-07-01 08:00:00',  7.35, 10.00),
+    ('RUA-2026-000005', 'EMR-2026-000001', 'USR-2026-000015', '2025-10-01 08:00:00', 11.60, 10.00),
+    ('RUA-2026-000006', 'EMR-2026-000001', 'USR-2026-000015', '2026-01-01 08:00:00',  6.95, 10.00),
+    ('RUA-2026-000007', 'EMR-2026-000001', 'USR-2026-000015', '2026-04-01 08:00:00',  7.40, 10.00),
+    ('RUA-2026-000008', 'EMR-2026-000001', 'USR-2026-000015', '2026-07-01 08:00:00',  11.85, 10.00),
+    ('RUA-2026-000009', 'EMR-2026-000001', 'USR-2026-000015', '2026-10-01 08:00:00', 8.90, 10.00);
 
 
+
+select * from usuarios
 CREATE TABLE Inventario (
     id VARCHAR(30) PRIMARY KEY, -- ej. INV-2026-000001
     Nombre VARCHAR(150) NOT NULL,
@@ -313,7 +334,7 @@ CREATE TABLE Incidencias (
     CONSTRAINT fk_incidencias_zona
         FOREIGN KEY (id_zona) REFERENCES Zonas (id)
 );
-
+select * from Denuncias
 
 CREATE TABLE Incidencias_Fotos (
     id VARCHAR(30) PRIMARY KEY, -- ej. IFT-2026-000001
@@ -384,7 +405,20 @@ CREATE TABLE Respuesta_Viejo (
     CONSTRAINT fk_respuesta_viejo_departamento
         FOREIGN KEY (id_departamento) REFERENCES Departamentos (id)
 );
+INSERT INTO Respuesta_Viejo (
+    id,
+    id_departamento,
+    tiempo_respuesta_horas
+)
+VALUES
+    ('RPV-2026-000001', 'DEP-2026-000001', 246.50),
+    ('RPV-2026-000002', 'DEP-2026-000002', 512.25),
+    ('RPV-2026-000003', 'DEP-2026-000003', 894.75),
+    ('RPV-2026-000004', 'DEP-2026-000004', 198.00),
+    ('RPV-2026-000005', 'DEP-2026-000005', 1128.40),
+    ('RPV-2026-000006', 'DEP-2026-000006', 675.80);
 
+select * from Departamentos
 
 CREATE TABLE Ahorro_Reprocesos_Config (
     id VARCHAR(30) PRIMARY KEY, -- ej. ARP-2026-000001

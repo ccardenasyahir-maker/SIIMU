@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block titulo %} - Monitoreo Río Ulúa{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Monitoreo trimestral · Río Ulúa{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('inspector_rutas') }}">← Volver a mis rutas</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card" style="border-top-color: #0284c7">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge" style="background:#e0f2fe; color:#075985">Monitoreo trimestral · Inspector</span>
+                <h2>Registrar nivel del Río Ulúa</h2>
+                <p>Entrada periódica para registrar la cota máxima del Río Ulúa en <code>dbo.Registro_Rio_Ulua</code>. La emergencia y el nivel de alerta se completan automáticamente.</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">ID Registro: automático (RUA-2026-000XXX)</span>
+                <span class="proc-tabla">Emergencia fija: {{ emergencia.id if emergencia else 'EMR-2026-000001' }}</span>
+            </div>
+        </div>
+
+        <div class="resumen" style="margin-bottom:18px; display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px 18px; font-size:.88rem;">
+            <div>
+                <small style="color:var(--gris);display:block">Emergencia vinculada</small>
+                <strong>{{ emergencia.nombre_evento if emergencia else 'No encontrada (EMR-2026-000001)' }}</strong>
+                <span class="proc-tabla">{{ emergencia.id if emergencia else 'EMR-2026-000001' }}</span>
+            </div>
+            <div>
+                <small style="color:var(--gris);display:block">Inspector que registra</small>
+                <strong>{{ sesion.nombre }}</strong> <span class="proc-tabla">{{ sesion.uid }}</span>
+            </div>
+            <div>
+                <small style="color:var(--gris);display:block">Fecha del registro</small>
+                <strong>Automática (fecha y hora actual)</strong>
+            </div>
+            <div>
+                <small style="color:var(--gris);display:block">Nivel de alerta (fijo)</small>
+                <strong style="color:#b80f28">{{ '%.2f'|format(nivel_alerta) }} m</strong>
+                <small style="color:var(--gris);display:block">Valor de referencia no editable</small>
+            </div>
+        </div>
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">Medición actual del nivel del río</h3>
+                <div class="form-grid-2">
+                    <label for="cota_max_m">
+                        Cota máxima registrada (metros) *
+                        <input id="cota_max_m" name="cota_max_m" type="number" step="0.01" min="0.01" max="9999.99"
+                               value="{{ valores.cota_max_m }}" placeholder="Ej. 8.90" required
+                               autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                               data-bwignore="true" data-protonpass-ignore="true" data-form-type="other">
+                        <span class="campo-ayuda">Formato decimal hasta 2 decimales (<code>DECIMAL(6,2)</code>), valor obligatorio en metros.</span>
+                    </label>
+
+                    <label for="nivel_alerta_vista">
+                        Nivel de alerta establecido (metros)
+                        <input id="nivel_alerta_vista" type="text" value="{{ '%.2f'|format(nivel_alerta) }} m" readonly disabled
+                               style="background:#f8fafc; color:#b80f28; font-weight:700; cursor:not-allowed;">
+                        <span class="campo-ayuda" id="estado-cota-live">Referencia fija en {{ '%.2f'|format(nivel_alerta) }} m (solo lectura).</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">Guardar medición del Río Ulúa</button>
+                <a class="btn btn-gris" href="{{ url_for('mapa') }}">Volver al mapa</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <h3>Historial de mediciones (dbo.Registro_Rio_Ulua)</h3>
+            <span class="admin-pill">{{ registros|length }} registro(s)</span>
+        </div>
+
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Fecha de registro</th>
+                        <th>Emergencia</th>
+                        <th>Inspector</th>
+                        <th>Cota máxima (m)</th>
+                        <th>Nivel alerta (m)</th>
+                        <th>Condición</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for reg in registros %}
+                    <tr>
+                        <td><span class="proc-tabla">{{ reg.id }}</span></td>
+                        <td>{{ reg.fecha_txt }}</td>
+                        <td><strong>{{ reg.nombre_evento }}</strong><br><small class="proc-tabla">{{ reg.id_emergencia }}</small></td>
+                        <td>{{ reg.inspector }}</td>
+                        <td><strong>{{ '%.2f'|format(reg.cota_max_m) }} m</strong></td>
+                        <td>{{ '%.2f'|format(reg.nivel_alerta_m) }} m</td>
+                        <td>
+                            {% if reg.en_alerta %}
+                            <span class="prio-badge prio-alta">En alerta (≥ {{ '%.2f'|format(reg.nivel_alerta_m) }} m)</span>
+                            {% else %}
+                            <span class="prio-badge prio-baja">Normal</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="7" class="vacio">Aún no hay registros del Río Ulúa en la base de datos.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<script>
+const inpCota = document.getElementById("cota_max_m");
+const lblEstado = document.getElementById("estado-cota-live");
+const NIVEL_ALERTA = {{ nivel_alerta }};
+function actualizarIndicadorCota() {
+    const val = parseFloat(inpCota.value);
+    if (!Number.isFinite(val) || val <= 0) {
+        lblEstado.textContent = `Referencia fija en ${NIVEL_ALERTA.toFixed(2)} m (solo lectura).`;
+        lblEstado.style.color = "";
+        return;
+    }
+    if (val >= NIVEL_ALERTA) {
+        lblEstado.textContent = `Alerta: ${val.toFixed(2)} m iguala o supera el umbral de ${NIVEL_ALERTA.toFixed(2)} m.`;
+        lblEstado.style.color = "#b80f28";
+    } else {
+        lblEstado.textContent = `Normal: ${val.toFixed(2)} m por debajo del umbral de ${NIVEL_ALERTA.toFixed(2)} m.`;
+        lblEstado.style.color = "#245a0b";
+    }
+}
+inpCota.addEventListener("input", actualizarIndicadorCota);
+actualizarIndicadorCota();
+</script>
+{% endblock %}

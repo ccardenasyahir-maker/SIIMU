@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_iconos.html" import ic_usuarios, ic_emergencias, ic_despliegue, ic_ahorros, ic_categorias, ic_cuadrillas, ic_maquinaria, ic_tiempos %}
+{% from "_iconos.html" import ic_usuarios, ic_emergencias, ic_despliegue, ic_ahorros, ic_categorias, ic_cuadrillas, ic_maquinaria, ic_inventario, ic_tiempos %}
 {% block titulo %} - Procesos administrativos{% endblock %}
 {% block clase %}pagina-admin{% endblock %}
 {% block subtitulo %}Procesos administrativos{% endblock %}
@@ -13,6 +13,7 @@
     {%- elif nombre == 'categorias' -%}{{ ic_categorias() }}
     {%- elif nombre == 'cuadrillas' -%}{{ ic_cuadrillas() }}
     {%- elif nombre == 'maquinaria' -%}{{ ic_maquinaria() }}
+    {%- elif nombre == 'inventario' -%}{{ ic_inventario() }}
     {%- elif nombre == 'tiempos' -%}{{ ic_tiempos() }}
     {%- endif -%}
 {%- endmacro %}

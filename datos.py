@@ -101,12 +101,17 @@ TABLAS_PREFIJOS = {
     "Incidencias_Fotos": "IFT",
     "Orden_trabajo": "ODT",
     "Materiales_Usados": "MUS",
+    "Inventario": "INV",
     "Auditorias": "AUD",
     "Auditorias_Fotos": "AFT",
     "Asignar_rutas": "RUT",
     "Rutas_completas": "RCP",
     "Rutas_completas_fotos": "RCF",
+    "Registro_Rio_Ulua": "RUA",
 }
+
+EMERGENCIA_RIO_ULUA_ID = "EMR-2026-000001"
+NIVEL_ALERTA_RIO_ULUA_M = Decimal("10.00")
 
 ESTADOS_ACTIVIDAD = ["Emitida", "Asignada", "Visitado", "En proceso", "Trabajando", "Terminado"]
 ESTADOS_AUDITORIA = ["Trabajando", "Terminado"]
@@ -3216,6 +3221,401 @@ def crear_auditoria_bd(id_actividad, id_inspector, estado, observacion, rutas_fo
         return None, ["No se pudo registrar la auditoría por una restricción de la base de datos."]
     except pyodbc.Error as exc:
         raise db.ErrorConexionBD(f"Error al crear auditoría en BD: {exc}") from exc
+
+
+def obtener_emergencia_rio_ulua_bd():
+    """Obtiene los datos de la emergencia fija EMR-2026-000001 para el monitoreo del Río Ulúa."""
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT id, tipo, nombre_evento FROM dbo.Emergencias WHERE id = ?",
+                (EMERGENCIA_RIO_ULUA_ID,),
+            )
+            r = cur.fetchone()
+            if not r:
+                return None
+            return {
+                "id": str(r[0]).strip(),
+                "tipo": (r[1] or "").strip(),
+                "nombre_evento": (r[2] or "").strip(),
+            }
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar emergencia Río Ulúa: {exc}") from exc
+
+
+def listar_registros_rio_ulua_bd():
+    """Lista los registros históricos de dbo.Registro_Rio_Ulua ordenados del más reciente al más antiguo."""
+    consulta = """
+        SELECT
+            ru.id,
+            ru.id_emergencia,
+            e.nombre_evento,
+            ru.id_inspector,
+            LTRIM(RTRIM(CONCAT(u.Nombre, ' ', u.Apellido))) AS inspector,
+            ru.fecha_registro,
+            ru.cota_max_m,
+            ru.nivel_alerta_m
+        FROM dbo.Registro_Rio_Ulua AS ru
+        INNER JOIN dbo.Emergencias AS e ON e.id = ru.id_emergencia
+        INNER JOIN dbo.Usuarios AS u ON u.id = ru.id_inspector
+        ORDER BY ru.fecha_registro DESC, ru.id DESC
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta)
+            registros = []
+            for r in cur.fetchall():
+                cota = Decimal(str(r[6]))
+                alerta = Decimal(str(r[7]))
+                registros.append({
+                    "id": str(r[0]).strip(),
+                    "id_emergencia": str(r[1]).strip(),
+                    "nombre_evento": (r[2] or "").strip(),
+                    "id_inspector": str(r[3]).strip(),
+                    "inspector": (r[4] or "").strip(),
+                    "fecha_txt": _formatear_dt_vista(r[5]),
+                    "cota_max_m": float(cota),
+                    "nivel_alerta_m": float(alerta),
+                    "en_alerta": cota >= alerta,
+                })
+            return registros
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar registros del Río Ulúa: {exc}") from exc
+
+
+def crear_registro_rio_ulua_bd(id_inspector, cota_max_raw):
+    """
+    Inserta una medición trimestral en dbo.Registro_Rio_Ulua (RUA-2026-000XXX)
+    siempre vinculada a EMR-2026-000001 y con nivel_alerta_m fijo en 10.00.
+    """
+    errores = []
+    iid = (id_inspector or "").strip()
+    cota_txt = str(cota_max_raw or "").strip().replace(",", ".")
+
+    cota_dec = None
+    if not cota_txt:
+        errores.append("Ingrese la cota máxima en metros (cota_max_m).")
+    else:
+        try:
+            cota_dec = Decimal(cota_txt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if cota_dec <= Decimal("0.00") or cota_dec > Decimal("9999.99"):
+                errores.append("La cota máxima debe estar entre 0.01 y 9999.99 metros (DECIMAL(6,2)).")
+        except (InvalidOperation, ValueError):
+            errores.append("La cota máxima debe ser un número decimal válido (ej. 8.75).")
+
+    if errores:
+        return None, errores
+
+    ahora = datetime.now()
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT id, tipo, nombre_evento FROM dbo.Emergencias WHERE id = ?",
+                (EMERGENCIA_RIO_ULUA_ID,),
+            )
+            ef = cur.fetchone()
+            if not ef:
+                return None, [f"No se encontró la emergencia base {EMERGENCIA_RIO_ULUA_ID} en la base de datos."]
+
+            rua_id = generar_siguiente_id(cur, "Registro_Rio_Ulua", "RUA", 2026)
+
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO dbo.Registro_Rio_Ulua (
+                        id, id_emergencia, id_inspector, fecha_registro, cota_max_m, nivel_alerta_m
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (rua_id, EMERGENCIA_RIO_ULUA_ID, iid, ahora, cota_dec, NIVEL_ALERTA_RIO_ULUA_M),
+                )
+                conn.commit()
+            except pyodbc.Error:
+                conn.rollback()
+                raise
+
+            return {
+                "id": rua_id,
+                "id_emergencia": EMERGENCIA_RIO_ULUA_ID,
+                "nombre_evento": (ef[2] or "").strip(),
+                "id_inspector": iid,
+                "cota_max_m": float(cota_dec),
+                "nivel_alerta_m": float(NIVEL_ALERTA_RIO_ULUA_M),
+            }, None
+    except pyodbc.IntegrityError:
+        return None, ["No se pudo registrar la medición del Río Ulúa por una restricción de la base de datos."]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al crear registro del Río Ulúa en BD: {exc}") from exc
+
+
+UNIDADES_MEDIDA_SUGERIDAS = ["KG", "M3", "L", "M", "UND", "GAL", "BOLSA", "CAJA"]
+
+
+def obtener_articulo_inventario_bd(inv_id):
+    """Obtiene un artículo específico de dbo.Inventario por su ID."""
+    codigo = (inv_id or "").strip()
+    if not codigo:
+        return None
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT id, Nombre, Presentacion_cantidad, Unidad_medida FROM dbo.Inventario WHERE id = ?",
+                (codigo,),
+            )
+            r = cur.fetchone()
+            if not r:
+                return None
+            return {
+                "id": str(r[0]).strip(),
+                "nombre": (r[1] or "").strip(),
+                "presentacion": float(Decimal(str(r[2]))),
+                "unidad": (r[3] or "").strip(),
+            }
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar artículo de inventario: {exc}") from exc
+
+
+def _validar_articulo_inventario(nombre, presentacion_raw, unidad_raw):
+    errores = []
+    nom = (nombre or "").strip()
+    uni = (unidad_raw or "").strip().upper()
+    pres_txt = str(presentacion_raw or "").strip().replace(",", ".")
+
+    if len(nom) < 2 or len(nom) > 150:
+        errores.append("El nombre del artículo es obligatorio (entre 2 y 150 caracteres).")
+
+    pres_dec = None
+    if not pres_txt:
+        errores.append("Ingrese la cantidad de presentación (Presentacion_cantidad).")
+    else:
+        try:
+            pres_dec = Decimal(pres_txt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if pres_dec <= Decimal("0.00") or pres_dec > Decimal("99999999.99"):
+                errores.append("La presentación debe ser mayor que 0 y hasta 99,999,999.99 (DECIMAL(10,2)).")
+        except (InvalidOperation, ValueError):
+            errores.append("La cantidad de presentación debe ser un número decimal válido (ej. 50.00).")
+
+    if not uni or len(uni) > 50:
+        errores.append("La unidad de medida es obligatoria (ej. KG, M3, L, M; máximo 50 caracteres).")
+
+    return nom, pres_dec, uni, errores
+
+
+def crear_articulo_inventario_bd(nombre, presentacion_raw, unidad_raw):
+    """Inserta un nuevo artículo en dbo.Inventario con ID secuencial INV-2026-000XXX."""
+    nom, pres_dec, uni, errores = _validar_articulo_inventario(nombre, presentacion_raw, unidad_raw)
+    if errores:
+        return None, errores
+
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT 1 FROM dbo.Inventario WHERE LOWER(Nombre) = ?", (nom.lower(),))
+            if cur.fetchone():
+                return None, [f"Ya existe un artículo llamado '{nom}' en el inventario."]
+
+            inv_id = generar_siguiente_id(cur, "Inventario", "INV", 2026)
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO dbo.Inventario (id, Nombre, Presentacion_cantidad, Unidad_medida)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (inv_id, nom, pres_dec, uni),
+                )
+                conn.commit()
+            except pyodbc.Error:
+                conn.rollback()
+                raise
+
+            return {
+                "id": inv_id,
+                "nombre": nom,
+                "presentacion": float(pres_dec),
+                "unidad": uni,
+            }, None
+    except pyodbc.IntegrityError:
+        return None, ["No se pudo registrar el artículo en inventario por una restricción de la base de datos."]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al crear artículo en inventario: {exc}") from exc
+
+
+def actualizar_articulo_inventario_bd(inv_id, nombre, presentacion_raw, unidad_raw):
+    """Actualiza los datos de un artículo existente en dbo.Inventario."""
+    codigo = (inv_id or "").strip()
+    nom, pres_dec, uni, errores = _validar_articulo_inventario(nombre, presentacion_raw, unidad_raw)
+    if errores:
+        return None, errores
+
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT id FROM dbo.Inventario WHERE id = ?", (codigo,))
+            if not cur.fetchone():
+                return None, ["El artículo seleccionado no existe en el inventario."]
+
+            cur.execute(
+                "SELECT 1 FROM dbo.Inventario WHERE LOWER(Nombre) = ? AND id <> ?",
+                (nom.lower(), codigo),
+            )
+            if cur.fetchone():
+                return None, [f"Ya existe otro artículo llamado '{nom}' en el inventario."]
+
+            try:
+                cur.execute(
+                    """
+                    UPDATE dbo.Inventario
+                    SET Nombre = ?, Presentacion_cantidad = ?, Unidad_medida = ?
+                    WHERE id = ?
+                    """,
+                    (nom, pres_dec, uni, codigo),
+                )
+                conn.commit()
+            except pyodbc.Error:
+                conn.rollback()
+                raise
+
+            return {
+                "id": codigo,
+                "nombre": nom,
+                "presentacion": float(pres_dec),
+                "unidad": uni,
+            }, None
+    except pyodbc.IntegrityError:
+        return None, ["No se pudo actualizar el artículo por una restricción de la base de datos."]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al actualizar artículo en inventario: {exc}") from exc
+
+
+def listar_tiempos_respuesta_bd():
+    """
+    Devuelve los registros de dbo.Respuesta_Viejo con el nombre del departamento
+    y el promedio actual en SIIMU (calculado desde inicio de actividad hasta la
+    fecha de auditoría con estado 'Terminado').
+    """
+    consulta_base = """
+        SELECT rv.id, rv.id_departamento, d.Nombre, d.Codigod_de_color, rv.tiempo_respuesta_horas
+        FROM dbo.Respuesta_Viejo AS rv
+        INNER JOIN dbo.Departamentos AS d ON d.id = rv.id_departamento
+        ORDER BY rv.id
+    """
+    consulta_siimu = """
+        SELECT
+            COALESCE(ci.id_Departamento, cd.id_Departamento) AS depto_id,
+            AVG(CAST(DATEDIFF(MINUTE, a.fecha_creacion, au.fecha_fin) AS FLOAT) / 60.0) AS promedio_horas,
+            COUNT(*) AS terminadas
+        FROM dbo.Actividad AS a
+        INNER JOIN (
+            SELECT id_actividad, MAX(fecha) AS fecha_fin
+            FROM dbo.Auditorias
+            WHERE LOWER(Estado) = 'terminado'
+            GROUP BY id_actividad
+        ) AS au ON au.id_actividad = a.id
+        OUTER APPLY (
+            SELECT TOP 1 c.id_Departamento
+            FROM dbo.Incidencias i
+            INNER JOIN dbo.Categorias c ON c.id = i.id_categoria
+            WHERE i.id_actividad = a.id
+            ORDER BY i.fecha DESC, i.id DESC
+        ) AS ci
+        OUTER APPLY (
+            SELECT TOP 1 c.id_Departamento
+            FROM dbo.Denuncias d
+            INNER JOIN dbo.Categorias c ON c.id = d.id_categoria
+            WHERE d.id_actividad = a.id
+            ORDER BY d.fecha DESC, d.id DESC
+        ) AS cd
+        WHERE LOWER(a.estado) = 'terminado'
+        GROUP BY COALESCE(ci.id_Departamento, cd.id_Departamento)
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta_base)
+            filas_base = cur.fetchall()
+            cur.execute(consulta_siimu)
+            siimu_por_depto = {}
+            for r in cur.fetchall():
+                if r[0]:
+                    siimu_por_depto[str(r[0]).strip()] = (
+                        round(float(r[1]), 2) if r[1] is not None else None,
+                        int(r[2] or 0),
+                    )
+            resultado = []
+            for r in filas_base:
+                dep_id = str(r[1]).strip()
+                prom_siimu, n_term = siimu_por_depto.get(dep_id, (None, 0))
+                resultado.append({
+                    "id": str(r[0]).strip(),
+                    "id_departamento": dep_id,
+                    "departamento": (r[2] or "").strip(),
+                    "color": (r[3] or "#FF8C32").strip(),
+                    "tiempo_respuesta_horas": float(Decimal(str(r[4]))),
+                    "promedio_siimu_horas": prom_siimu,
+                    "actividades_terminadas": n_term,
+                })
+            return resultado
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar tiempos de respuesta: {exc}") from exc
+
+
+def actualizar_tiempos_respuesta_bd(tiempos_por_id):
+    """
+    Actualiza únicamente tiempo_respuesta_horas en dbo.Respuesta_Viejo
+    para los registros recibidos en tiempos_por_id ({rpv_id: valor_horas}).
+    """
+    if not tiempos_por_id:
+        return None, ["No se recibieron valores de tiempo de respuesta para actualizar."]
+
+    errores = []
+    validados = []
+    for rpv_id_raw, horas_raw in tiempos_por_id.items():
+        rpv_id = str(rpv_id_raw or "").strip()
+        horas_txt = str(horas_raw or "").strip().replace(",", ".")
+        if not horas_txt:
+            errores.append(f"Ingrese el tiempo de respuesta en horas para {rpv_id}.")
+            continue
+        try:
+            horas_dec = Decimal(horas_txt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if horas_dec <= Decimal("0.00") or horas_dec > Decimal("99999999.99"):
+                errores.append(f"El tiempo de respuesta de {rpv_id} debe ser mayor que 0 y hasta 99,999,999.99 horas.")
+                continue
+        except (InvalidOperation, ValueError):
+            errores.append(f"El tiempo de respuesta de {rpv_id} debe ser un número decimal válido.")
+            continue
+        validados.append((rpv_id, horas_dec))
+
+    if errores:
+        return None, errores
+
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            for rpv_id, _ in validados:
+                cur.execute("SELECT 1 FROM dbo.Respuesta_Viejo WHERE id = ?", (rpv_id,))
+                if not cur.fetchone():
+                    return None, [f"El registro {rpv_id} no existe en dbo.Respuesta_Viejo."]
+
+            try:
+                for rpv_id, horas_dec in validados:
+                    cur.execute(
+                        "UPDATE dbo.Respuesta_Viejo SET tiempo_respuesta_horas = ? WHERE id = ?",
+                        (horas_dec, rpv_id),
+                    )
+                conn.commit()
+            except pyodbc.Error:
+                conn.rollback()
+                raise
+
+            return len(validados), None
+    except pyodbc.IntegrityError:
+        return None, ["No se pudieron actualizar los tiempos de respuesta por una restricción de la base de datos."]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al actualizar tiempos de respuesta en BD: {exc}") from exc
 
 
 def tiene_ruta_pendiente(iid):
