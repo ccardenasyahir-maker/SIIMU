@@ -2,7 +2,11 @@
 // Si hay filtros en la pagina (solo admin), se pueden buscar incidencias.
 const CENTRO_EL_PROGRESO = [15.4019, -87.7958];
 const ROL = document.body.dataset.rol;
-const ENLACES = { admin: ["/incidencia/", "Ver reporte"], empleado: ["/empleado/incidencia/", "Atender incidencia"] };
+const ENLACES = {
+    admin: ["/actividad/", "Ver reportes"],
+    inspector: ["/actividad/", "Ver reportes"],
+    empleado: ["/actividad/", "Ver reportes"],
+};
 
 // El control de zoom va a la derecha: la lupa del admin ocupa la esquina izquierda
 const mapa = L.map("mapa", { zoomControl: false }).setView(CENTRO_EL_PROGRESO, 15);
@@ -27,18 +31,22 @@ function iconoPin(color) {
     });
 }
 
-// Globo al tocar un pin. El ciudadano recibe menos campos desde el servidor.
+// Globo al tocar un pin. Muestra la actividad y el resumen de reportes vinculados.
 function fichaHTML(i) {
-    const filas = [["Tipo", i.tipo], ["Zona", i.zona], ["Fecha", i.fecha], ["Estado", i.estado]];
+    const filas = [["Actividad", i.id], ["Categoría", i.tipo], ["Zona", i.zona], ["Fecha", i.fecha], ["Estado", i.estado]];
     if (i.prioridad) filas.push(["Prioridad", i.prioridad]);
-    if (i.inspector) filas.push(["Inspector", i.inspector]);
-    if (i.por_auditar) filas.push(["Auditoría", "Pendiente"]);
-    filas.push(["Detalles", i.detalles]);
+    if (i.inspector && i.inspector !== "Sin asignar") filas.push(["Inspector", i.inspector]);
+    if (i.referencia) filas.push(["Referencia", i.referencia]);
+    if (i.detalles) filas.push(["Detalles", i.detalles]);
+    if (i.conteos) {
+        const c = i.conteos;
+        filas.push(["Reportes", `Denuncias: ${c.denuncias} · Incidencias: ${c.incidencias} · Órdenes: ${c.ordenes} · Auditorías: ${c.auditorias}`]);
+    }
     const dl = filas.map(([k, v]) => `<dt>${k}</dt><dd>${escapar(v)}</dd>`).join("");
     const e = ENLACES[ROL];
     const enlace = e ? `<p style="margin:10px 0 0"><a class="btn" style="padding:7px 16px" href="${e[0]}${encodeURIComponent(i.id)}">${e[1]}</a></p>` : "";
     const foto = i.foto ? `<img src="${i.foto}" alt="Foto de la incidencia" style="width:100%;max-height:110px;object-fit:cover;border-radius:8px;margin-top:8px">` : "";
-    return `<div class="ficha"><div class="depto" style="background:${i.color}"></div>
+    return `<div class="ficha"><div class="depto" style="background:${escapar(i.color)}"></div>
             <h3>${escapar(i.depto)}</h3><dl>${dl}</dl>${foto}${enlace}</div>`;
 }
 

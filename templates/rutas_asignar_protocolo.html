@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block titulo %} - Asignar ruta de protocolo{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Asignar ruta de protocolo{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('rutas_protocolo') }}">← Cambiar inspector</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">Asignar ruta · Tipo PROTOCOLO</span>
+                <h2>Programar ruta de protocolo</h2>
+                <p>Se registrará en <code>dbo.Asignar_rutas</code> con tipo <strong>PROTOCOLO</strong> y estado <strong>Asignada</strong> sin modificar denuncias ni actividades.</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">ID Ruta: automático (RUT-2026-000XXX)</span>
+                <span class="admin-pill">Tipo: PROTOCOLO</span>
+                <span class="admin-pill">Estado: Asignada</span>
+            </div>
+        </div>
+
+        <div class="resumen" style="margin-bottom:18px; display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px 18px; font-size:.88rem;">
+            <div><small style="color:var(--gris);display:block">Inspector asignado</small><strong>{{ insp.nombre }}</strong> <span class="proc-tabla">{{ insp.id }}</span></div>
+            <div><small style="color:var(--gris);display:block">Asignado por</small><strong>{{ sesion.nombre }}</strong> <span class="proc-tabla">{{ sesion.uid }}</span></div>
+        </div>
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">Datos de la ruta (dbo.Asignar_rutas)</h3>
+                <div class="form-grid-2">
+                    <label for="buscar-zona">
+                        Zona de recorrido
+                        <div class="combo-wrap">
+                            <input id="buscar-zona" name="zona_nombre" type="text"
+                                   value="{{ valores.zona_nombre }}" placeholder="Escriba el nombre de la zona..."
+                                   autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                                   data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                            <input id="id_zona" name="id_zona" type="hidden" value="{{ valores.id_zona }}">
+                            <div class="combo-lista" id="lista-zonas" hidden></div>
+                        </div>
+                        <span class="combo-id-sel {{ 'ok' if valores.id_zona else '' }}" id="badge-id-zona">
+                            ID zona: <code>{{ valores.id_zona or 'Sin seleccionar' }}</code>
+                        </span>
+                    </label>
+
+                    <label for="fecha_programada">
+                        Fecha y hora programada
+                        <input id="fecha_programada" name="fecha_programada" type="datetime-local" min="{{ ahora_min }}" value="{{ valores.fecha_programada }}" required>
+                        <span class="campo-ayuda">Obligatoria. No puede ser una fecha u hora pasada.</span>
+                    </label>
+
+                    <label class="campo-full" for="instrucciones">
+                        Instrucciones (opcional)
+                        <textarea id="instrucciones" name="instrucciones" rows="3"
+                                  placeholder="Observaciones o indicaciones del recorrido de protocolo..."
+                                  style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;">{{ valores.instrucciones }}</textarea>
+                        <span class="campo-ayuda">La fecha de asignación se guarda automáticamente al enviar el formulario.</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">Asignar ruta de protocolo</button>
+                <a class="btn btn-gris" href="{{ url_for('rutas') }}">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</section>
+
+<script>
+const ZONAS_BD = {{ zonas|tojson }};
+const inp = document.getElementById("buscar-zona");
+const hid = document.getElementById("id_zona");
+const lista = document.getElementById("lista-zonas");
+const badge = document.getElementById("badge-id-zona");
+
+function normZ(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+function setBadge(val) {
+    badge.classList.toggle("ok", Boolean(val));
+    badge.innerHTML = `ID zona: <code>${val || "Sin seleccionar"}</code>`;
+}
+function elegir(z) {
+    inp.value = z.nombre;
+    hid.value = z.id;
+    setBadge(z.id);
+    lista.hidden = true;
+}
+function render() {
+    const q = normZ(inp.value);
+    const matches = ZONAS_BD.filter((z) => !q || normZ(z.nombre).includes(q) || normZ(z.id).includes(q));
+    lista.innerHTML = "";
+    if (!matches.length) {
+        const d = document.createElement("div");
+        d.className = "combo-vacio";
+        d.textContent = "No se encontraron zonas con ese nombre.";
+        lista.appendChild(d);
+    } else {
+        matches.slice(0, 15).forEach((z) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "combo-opcion";
+            const strong = document.createElement("strong");
+            strong.textContent = z.nombre;
+            const small = document.createElement("small");
+            small.textContent = z.id;
+            btn.append(strong, small);
+            btn.addEventListener("mousedown", (ev) => { ev.preventDefault(); elegir(z); });
+            lista.appendChild(btn);
+        });
+    }
+    lista.hidden = false;
+}
+inp.addEventListener("focus", render);
+inp.addEventListener("input", () => {
+    const exacto = ZONAS_BD.find((z) => normZ(z.nombre) === normZ(inp.value));
+    if (exacto) { hid.value = exacto.id; setBadge(exacto.id); }
+    else { hid.value = ""; setBadge(""); }
+    render();
+});
+inp.addEventListener("blur", () => setTimeout(() => { lista.hidden = true; }, 120));
+</script>
+{% endblock %}

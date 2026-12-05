@@ -96,13 +96,13 @@
             <span class="admin-pill" id="conteo-emr">{{ emergencias|length }} de {{ emergencias|length }} registradas</span>
         </div>
 
-        <div class="admin-filtros" aria-label="Filtros de emergencias">
-            <label for="f-emr-tipo">
-                Tipo
-                <select id="f-emr-tipo">
-                    <option value="">Todos los tipos</option>
-                    {% for t in tipos %}
-                    <option value="{{ t|lower }}">{{ t }}</option>
+        <form class="admin-filtros" id="form-f-emr" aria-label="Filtros de emergencias" autocomplete="off">
+            <label for="f-emr-zona">
+                Zona
+                <select id="f-emr-zona">
+                    <option value="">Todas</option>
+                    {% for z in zonas %}
+                    <option value="{{ z.nombre|lower }}">{{ z.nombre }}</option>
                     {% endfor %}
                 </select>
             </label>
@@ -114,21 +114,22 @@
                     <option value="finalizada">Finalizada</option>
                 </select>
             </label>
-            <label for="f-emr-zona">
-                Zona
-                <select id="f-emr-zona">
-                    <option value="">Todas las zonas</option>
-                    {% for z in zonas %}
-                    <option value="{{ z.nombre|lower }}">{{ z.nombre }}</option>
+            <label for="f-emr-tipo">
+                Tipo
+                <select id="f-emr-tipo">
+                    <option value="">Todos</option>
+                    {% for t in tipos %}
+                    <option value="{{ t|lower }}">{{ t }}</option>
                     {% endfor %}
                 </select>
             </label>
             <label for="f-emr-nombre">
                 Nombre / ID
-                <input id="f-emr-nombre" type="text" placeholder="Buscar evento o EMR-2026..." autocomplete="off">
+                <input id="f-emr-nombre" type="text" placeholder="Todos" autocomplete="off">
             </label>
-            <button type="button" class="btn btn-gris" id="f-emr-limpiar">Limpiar</button>
-        </div>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Aplicar filtros</button>
+            <button type="button" class="btn-filtro" id="f-emr-limpiar">Limpiar</button>
+        </form>
 
         <div class="tabla-limpia">
             <table>
@@ -206,6 +207,8 @@ function filtrarEmergencias() {
     if (conteoEmr) conteoEmr.textContent = `${visibles} de ${filasEmr.length} registradas`;
 }
 
+const formFEmr = document.getElementById("form-f-emr");
+if (formFEmr) formFEmr.addEventListener("submit", (ev) => { ev.preventDefault(); filtrarEmergencias(); });
 [fEmrTipo, fEmrEstado, fEmrZona, fEmrNombre].forEach((el) => el && el.addEventListener("input", filtrarEmergencias));
 if (fEmrLimpiar) {
     fEmrLimpiar.addEventListener("click", () => {

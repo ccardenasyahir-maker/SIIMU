@@ -4,6 +4,8 @@ y validación estricta de roles por cada apartado de SIIMU.
 """
 
 from contextlib import contextmanager
+from datetime import datetime, timedelta
+from decimal import Decimal
 import os
 import unittest
 from unittest.mock import patch
@@ -25,6 +27,17 @@ DEPARTAMENTOS_SQL = {
     "DEP-2026-000006": "Gerencia de Proyectos",
     "DEP-2026-000007": "Administracion",
     "DEP-2026-000008": "Inspectores",
+}
+
+COLORES_DEPTO_SQL = {
+    "DEP-2026-000001": "#6477F5",
+    "DEP-2026-000002": "#F3C600",
+    "DEP-2026-000003": "#E10646",
+    "DEP-2026-000004": "#22A7F0",
+    "DEP-2026-000005": "#2E9E4B",
+    "DEP-2026-000006": "#A855F7",
+    "DEP-2026-000007": "#64748B",
+    "DEP-2026-000008": "#F97316",
 }
 
 
@@ -58,6 +71,7 @@ def crear_estado_bd_prueba():
         ("CRD-2026-000012", "USR-2026-000012", "sebastian.ortiz", "123456"),
     ]
     categorias = [
+        ("CAT-2026-000011", "Bache", "Alta", "DEP-2026-000003"),
         ("CAT-2026-000030", "Solicitud de proyecto", "Baja", "DEP-2026-000006"),
         ("CAT-2026-000031", "Falta de señalización o seguridad en obra municipal", "Alta", "DEP-2026-000006"),
     ]
@@ -72,6 +86,18 @@ def crear_estado_bd_prueba():
         ("ZON-2026-000007", "Bendeck"),
     ]
     emergencias = []
+    despliegues = []
+    actividades = [
+        ("ACT-2026-000001", datetime(2026, 12, 4, 10, 0), "Emitida"),
+    ]
+    denuncias = [
+        (
+            "DEN-2026-000001", datetime(2026, 12, 4, 10, 0), "ACT-2026-000001",
+            "CAT-2026-000011", "ZON-2026-000007", "DEP-2026-000003",
+            "María López", "9958-5888", Decimal("15.403200"), Decimal("-87.792100"),
+            "Frente al parque", "Bache profundo en calle principal", "Emitida",
+        ),
+    ]
     return {
         "usuarios": usuarios,
         "credenciales": credenciales,
@@ -80,6 +106,13 @@ def crear_estado_bd_prueba():
         "cuadrillas": cuadrillas,
         "zonas": zonas,
         "emergencias": emergencias,
+        "despliegues": despliegues,
+        "actividades": actividades,
+        "denuncias": denuncias,
+        "incidencias": [],
+        "ordenes": [],
+        "auditorias": [],
+        "rutas_bd": [],
     }
 
 
@@ -112,7 +145,7 @@ class CursorFalso:
                     u[0], u[1], u[2], u[3], u[4], u[5], DEPARTAMENTOS_SQL[u[5]], c[2]
                 ))
         elif "from dbo.departamentos order by id" in q:
-            self._resultados = [(did, nom, "#FF8C32") for did, nom in sorted(DEPARTAMENTOS_SQL.items())]
+            self._resultados = [(did, nom, COLORES_DEPTO_SQL[did]) for did, nom in sorted(DEPARTAMENTOS_SQL.items())]
         elif "from dbo.departamentos where id = ?" in q:
             did = params[0]
             self._resultados = [(did, DEPARTAMENTOS_SQL[did])] if did in DEPARTAMENTOS_SQL else []
@@ -154,7 +187,7 @@ class CursorFalso:
         elif "select id from dbo.maquinarias where id like ?" in q:
             pref = params[0].rstrip("%")
             self._resultados = [(x[0],) for x in self.estado["maquinarias"] if x[0].startswith(pref)]
-        elif "insert into dbo.maquinarias" in q:
+        elif "insert into dbo.maquinarias (" in q:
             self.estado["maquinarias"].append(tuple(params))
             self._resultados = []
         elif "update dbo.maquinarias set modelo = ? where id = ?" in q:
@@ -188,12 +221,202 @@ class CursorFalso:
         elif "from dbo.zonas where nombre = ?" in q:
             zn = params[0]
             self._resultados = [(z[1],) for z in self.estado["zonas"] if z[1] == zn]
+        elif "select id, nombre from dbo.zonas where id = ?" in q:
+            zid = params[0]
+            z = next((x for x in self.estado["zonas"] if x[0] == zid), None)
+            self._resultados = [z] if z else []
+        elif "select id, nombre, id_departamento from dbo.categorias where id = ?" in q:
+            cid = params[0]
+            c = next((x for x in self.estado["categorias"] if x[0] == cid), None)
+            self._resultados = [(c[0], c[1], c[3])] if c else []
+        elif "select id from dbo.actividad where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(a[0],) for a in self.estado["actividades"] if a[0].startswith(pref)]
+        elif "select id from dbo.denuncias where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(d[0],) for d in self.estado["denuncias"] if d[0].startswith(pref)]
+        elif "insert into dbo.actividad" in q:
+            self.estado["actividades"].append(tuple(params))
+            self._resultados = []
+        elif "insert into dbo.denuncias" in q:
+            self.estado["denuncias"].append(tuple(params))
+            self._resultados = []
+        elif "select 1 from dbo.actividad where id = ?" in q:
+            aid = params[0]
+            self._resultados = [(1,)] if any(a[0] == aid for a in self.estado["actividades"]) else []
+        elif "select id, fecha_creacion, estado from dbo.actividad where id = ?" in q:
+            aid = params[0]
+            a = next((x for x in self.estado["actividades"] if x[0] == aid), None)
+            self._resultados = [a] if a else []
+        elif "update dbo.actividad set estado = ? where id = ?" in q:
+            est, aid = params
+            self.estado["actividades"] = [(a[0], a[1], est) if a[0] == aid else a for a in self.estado["actividades"]]
+            self._resultados = []
+        elif "update dbo.denuncias set estado = ? where id_actividad = ?" in q:
+            est, aid = params
+            self.estado["denuncias"] = [d[:-1] + (est,) if d[2] == aid else d for d in self.estado["denuncias"]]
+            self._resultados = []
+        elif "update dbo.incidencias set estado = ? where id_actividad = ?" in q:
+            self._resultados = []
+        elif "update dbo.orden_trabajo set estado = ? where id_actividad = ?" in q:
+            self._resultados = []
+        elif "update dbo.auditorias set estado = ? where id_actividad = ?" in q:
+            self._resultados = []
+        elif "update dbo.asignar_rutas set estado = ?" in q:
+            self._resultados = []
+        elif "from dbo.denuncias as dn" in q and "where dn.estado = 'emitida'" in q:
+            cats = {c[0]: c for c in self.estado["categorias"]}
+            zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
+            self._resultados = []
+            for d in self.estado["denuncias"]:
+                if d[12] == "Emitida":
+                    cat = cats[d[3]]
+                    self._resultados.append((
+                        d[0], d[1], d[2], d[3], cat[1], cat[2],
+                        d[4], zonas_map[d[4]], d[5], DEPARTAMENTOS_SQL[d[5]],
+                        d[6], d[7], d[8], d[9], d[10], d[11], d[12],
+                    ))
+        elif "from dbo.denuncias as dn" in q and "where dn.id = ?" in q:
+            did = params[0]
+            cats = {c[0]: c for c in self.estado["categorias"]}
+            zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
+            d = next((x for x in self.estado["denuncias"] if x[0] == did), None)
+            if d:
+                cat = cats[d[3]]
+                self._resultados = [(
+                    d[0], d[1], d[2], d[3], cat[1], cat[2],
+                    d[4], zonas_map[d[4]], d[5], DEPARTAMENTOS_SQL[d[5]],
+                    d[6], d[7], d[8], d[9], d[10], d[11], d[12],
+                )]
+            else:
+                self._resultados = []
+        elif "select id, id_actividad, id_zona, latitud, longitud, estado from dbo.denuncias where id = ?" in q:
+            did = params[0]
+            d = next((x for x in self.estado["denuncias"] if x[0] == did), None)
+            self._resultados = [(d[0], d[2], d[4], d[8], d[9], d[12])] if d else []
+        elif "select id, rol, nombre, apellido from dbo.usuarios where id = ?" in q:
+            uid = params[0]
+            u = usuarios_por_id.get(uid)
+            self._resultados = [(u[0], u[1], u[2], u[3])] if u else []
+        elif "select id from dbo.asignar_rutas where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(r[0],) for r in self.estado["rutas_bd"] if r[0].startswith(pref)]
+        elif "insert into dbo.asignar_rutas" in q:
+            if "'denuncia'" in q:
+                # params: ruta_id, iid, aid_admin, did, id_zona, lat, lng, instr, fp, ahora
+                r = (params[0], params[1], params[2], "DENUNCIA", params[3], params[4], params[5], params[6], params[7], params[8], params[9], "Asignada")
+            else:
+                # params: ruta_id, iid, aid_admin, zid, instr, fp, ahora
+                r = (params[0], params[1], params[2], "PROTOCOLO", None, params[3], None, None, params[4], params[5], params[6], "Asignada")
+            self.estado["rutas_bd"].append(r)
+            self._resultados = []
+        elif "update dbo.denuncias set estado = 'asignada' where id_actividad = ?" in q:
+            aid = params[0]
+            self.estado["denuncias"] = [d[:-1] + ("Asignada",) if d[2] == aid else d for d in self.estado["denuncias"]]
+            self._resultados = []
+        elif "update dbo.actividad set estado = 'asignada' where id = ?" in q:
+            aid = params[0]
+            self.estado["actividades"] = [(a[0], a[1], "Asignada") if a[0] == aid else a for a in self.estado["actividades"]]
+            self._resultados = []
+        elif "from dbo.asignar_rutas as ar" in q:
+            zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
+            self._resultados = []
+            for r in sorted(self.estado["rutas_bd"], key=lambda x: (x[10], x[0]), reverse=True):
+                ui = usuarios_por_id[r[1]]
+                ua = usuarios_por_id[r[2]]
+                self._resultados.append((
+                    r[0], r[3], r[1], f"{ui[2]} {ui[3]}", r[2], f"{ua[2]} {ua[3]}",
+                    r[4], r[5], zonas_map.get(r[5], "-"), r[8], r[9], r[10], r[11],
+                ))
+        elif "from dbo.actividad as a" in q and "outer apply" in q:
+            cats = {c[0]: c for c in self.estado["categorias"]}
+            zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
+            self._resultados = []
+            for a in sorted(self.estado["actividades"], key=lambda x: (x[1], x[0]), reverse=True):
+                dens = [d for d in self.estado["denuncias"] if d[2] == a[0]]
+                if not dens:
+                    continue
+                d0 = dens[-1]
+                cat = cats[d0[3]]
+                dep_id = cat[3]
+                self._resultados.append((
+                    a[0], a[1], a[2], d0[8], d0[9],
+                    cat[0], cat[1], cat[2], dep_id, DEPARTAMENTOS_SQL[dep_id], COLORES_DEPTO_SQL[dep_id],
+                    zonas_map.get(d0[4], "Sin zona"), d0[11] or "", d0[10] or "", "",
+                    len(dens), 0, 0, 0,
+                ))
+        elif "from dbo.denuncias as dn" in q and "where dn.id_actividad = ?" in q:
+            aid = params[0]
+            cats = {c[0]: c for c in self.estado["categorias"]}
+            zonas_map = {z[0]: z[1] for z in self.estado["zonas"]}
+            self._resultados = []
+            for d in self.estado["denuncias"]:
+                if d[2] == aid:
+                    cat = cats[d[3]]
+                    dep_id = cat[3]
+                    self._resultados.append((
+                        d[0], d[1], cat[1], cat[2], dep_id, DEPARTAMENTOS_SQL[dep_id], COLORES_DEPTO_SQL[dep_id],
+                        zonas_map[d[4]], d[6], d[7], d[8], d[9], d[10], d[11], d[12],
+                    ))
+        elif "from dbo.incidencias as i" in q and "where i.id_actividad = ?" in q:
+            self._resultados = []
+        elif "from dbo.orden_trabajo as ot" in q and "where ot.id_actividad = ?" in q:
+            self._resultados = []
+        elif "from dbo.auditorias as au" in q and "where au.id_actividad = ?" in q:
+            self._resultados = []
+        elif "from dbo.emergencias where tipo = 'maquinaria'" in q:
+            self._resultados = [
+                (e[0], e[2], e[5], e[3], e[4])
+                for e in sorted(self.estado["emergencias"], key=lambda x: x[0], reverse=True)
+                if e[1] == "MAQUINARIA"
+            ]
         elif "from dbo.emergencias order by id desc" in q:
             self._resultados = sorted(self.estado["emergencias"], key=lambda x: x[0], reverse=True)
+        elif "select id, tipo, nombre_evento from dbo.emergencias where id = ?" in q:
+            eid = params[0]
+            e = next((x for x in self.estado["emergencias"] if x[0] == eid), None)
+            self._resultados = [(e[0], e[1], e[2])] if e else []
         elif "from dbo.emergencias where id = ?" in q:
             eid = params[0]
             e = next((x for x in self.estado["emergencias"] if x[0] == eid), None)
             self._resultados = [e] if e else []
+        elif "from dbo.maquinarias_desplegadas as md" in q and "where md.id = ?" in q:
+            mdid = params[0]
+            emrs = {e[0]: e for e in self.estado["emergencias"]}
+            maqs = {m[0]: m for m in self.estado["maquinarias"]}
+            d = next((x for x in self.estado["despliegues"] if x[0] == mdid), None)
+            self._resultados = [(d[0], d[1], emrs[d[1]][2], d[2], maqs[d[2]][1], d[3])] if d else []
+        elif "from dbo.maquinarias_desplegadas as md" in q and "order by md.id desc" in q:
+            emrs = {e[0]: e for e in self.estado["emergencias"]}
+            maqs = {m[0]: m for m in self.estado["maquinarias"]}
+            self._resultados = [
+                (d[0], d[1], emrs[d[1]][2], d[2], maqs[d[2]][1], d[3])
+                for d in sorted(self.estado["despliegues"], key=lambda x: x[0], reverse=True)
+            ]
+        elif "from dbo.maquinarias_desplegadas where id = ?" in q:
+            mdid = params[0]
+            self._resultados = [(1,)] if any(d[0] == mdid for d in self.estado["despliegues"]) else []
+        elif "sum(unidades_desplegadas)" in q and "and id <> ?" in q:
+            eid, mdid = params
+            tot = sum(d[3] for d in self.estado["despliegues"] if d[1] == eid and d[0] != mdid)
+            self._resultados = [(tot,)]
+        elif "sum(unidades_desplegadas)" in q:
+            eid = params[0]
+            tot = sum(d[3] for d in self.estado["despliegues"] if d[1] == eid)
+            self._resultados = [(tot,)]
+        elif "select id from dbo.maquinarias_desplegadas where id like ?" in q:
+            pref = params[0].rstrip("%")
+            self._resultados = [(d[0],) for d in self.estado["despliegues"] if d[0].startswith(pref)]
+        elif "insert into dbo.maquinarias_desplegadas" in q:
+            self.estado["despliegues"].append(tuple(params))
+            self._resultados = []
+        elif "update dbo.maquinarias_desplegadas set id_emergencia = ?" in q:
+            eid, mid, uni, mdid = params
+            self.estado["despliegues"] = [
+                (mdid, eid, mid, uni) if d[0] == mdid else d
+                for d in self.estado["despliegues"]
+            ]
+            self._resultados = []
         elif "select id from dbo.emergencias where id like ?" in q:
             pref = params[0].rstrip("%")
             self._resultados = [(x[0],) for x in self.estado["emergencias"] if x[0].startswith(pref)]
@@ -344,7 +567,8 @@ class PruebasLoginYRoles(unittest.TestCase):
             "/panel", "/mapa", "/rutas", "/rutas/USR-2026-000008", "/rutas/USR-2026-000008/nueva",
             "/rutas/editar/R001", "/peticiones", "/dashboards", "/reportes/1", "/historial", "/incidencia/001",
             "/admin/procesos", "/admin/procesos/usuarios", "/admin/procesos/emergencias",
-            "/admin/procesos/ahorros", "/admin/procesos/categorias", "/admin/procesos/cuadrillas",
+            "/admin/procesos/maquinarias-desplegadas", "/admin/procesos/ahorros",
+            "/admin/procesos/categorias", "/admin/procesos/cuadrillas",
             "/admin/procesos/maquinaria", "/admin/procesos/tiempos-respuesta",
         ):
             self.assertEqual(self.client.get(ruta).status_code, 200, ruta)
@@ -425,27 +649,29 @@ class PruebasLoginYRoles(unittest.TestCase):
         self.assertIn("Sistema de Inspección de Incidencias y Mantenimiento Urbano", html_inicio)
         self.assertIn("El Progreso debe continuar", html_inicio)
 
-        # Incluso si la BD falla, el ciudadano entra directo al mapa con GET sin formulario
+        # El ingreso ciudadano (/login/ciudadano) no depende de la BD ni pide formulario
         with patch("db.conexion", side_effect=db.ErrorConexionBD("BD desconectada")):
             resp = self.client.get("/login/ciudadano", follow_redirects=False)
             self.assertEqual(resp.status_code, 302)
             self.assertTrue(resp.headers["Location"].endswith("/mapa"))
 
-            resp_mapa = self.client.get("/mapa")
-            self.assertEqual(resp_mapa.status_code, 200)
-            self.assertNotIn("nav-usuario", resp_mapa.get_data(as_text=True))
+        resp_mapa = self.client.get("/mapa")
+        self.assertEqual(resp_mapa.status_code, 200)
+        self.assertNotIn("nav-usuario", resp_mapa.get_data(as_text=True))
 
-            api_resp = self.client.get("/api/incidencias")
-            self.assertEqual(api_resp.status_code, 200)
-            items = api_resp.get_json()
-            self.assertTrue(len(items) > 0)
-            self.assertNotIn("prioridad", items[0])
-            self.assertNotIn("inspector", items[0])
-            self.assertNotIn("por_auditar", items[0])
+        api_resp = self.client.get("/api/incidencias")
+        self.assertEqual(api_resp.status_code, 200)
+        items = api_resp.get_json()
+        self.assertTrue(len(items) > 0)
+        self.assertEqual(items[0]["color"], "#E10646")  # color rescatado desde Categorias -> Departamentos
+        self.assertNotIn("prioridad", items[0])
+        self.assertNotIn("inspector", items[0])
+        self.assertNotIn("por_auditar", items[0])
+        self.assertNotIn("conteos", items[0])
 
-            # Bloqueado en cualquier apartado interno
-            for ruta in ("/dashboards", "/reportes/1", "/rutas", "/peticiones", "/admin/procesos", "/admin/procesos/usuarios", "/inspector/nueva", "/empleado/registros"):
-                self.assertEqual(self.client.get(ruta).status_code, 403, ruta)
+        # Bloqueado en cualquier apartado interno y en expediente de actividad
+        for ruta in ("/dashboards", "/reportes/1", "/rutas", "/peticiones", "/actividad/ACT-2026-000001", "/admin/procesos", "/admin/procesos/usuarios", "/inspector/nueva", "/empleado/registros"):
+            self.assertEqual(self.client.get(ruta).status_code, 403, ruta)
 
     def test_revalidacion_sesion_al_cambiar_rol_en_bd(self):
         self.assertEqual(self._login("admin", "carlos.mendoza").status_code, 302)
@@ -662,6 +888,238 @@ class PruebasLoginYRoles(unittest.TestCase):
         self.client.get("/salir")
         self._login("inspector", "mateo.vargas")
         self.assertEqual(self.client.post("/admin/procesos/emergencias", data={}).status_code, 403)
+
+    def test_maquinarias_desplegadas_solo_tipo_maquinaria_y_limite_menor_10(self):
+        self.assertEqual(self._login("admin", "carlos.mendoza").status_code, 302)
+
+        # Preparar 1 emergencia COMUN, 1 emergencia MAQUINARIA y 1 maquinaria
+        self.client.post("/admin/procesos/emergencias", data={
+            "tipo": "COMUN", "nombre_evento": "Lluvia leve",
+            "fecha_inicio": "2026-06-01T08:00", "fecha_fin": "", "zona_vulnerable_afectada": "Centro",
+        })
+        self.client.post("/admin/procesos/emergencias", data={
+            "tipo": "MAQUINARIA", "nombre_evento": "Deslizamiento carretera norte",
+            "fecha_inicio": "2026-06-02T09:00", "fecha_fin": "", "zona_vulnerable_afectada": "Bendeck",
+        })
+        self.client.post("/admin/procesos/maquinaria", data={"modelo": "Retroexcavadora CAT 420F"})
+
+        # En GET solo aparece la emergencia tipo MAQUINARIA en el arreglo EMERGENCIAS_MAQ
+        html = self.client.get("/admin/procesos/maquinarias-desplegadas").get_data(as_text=True)
+        linea_js = next(l for l in html.splitlines() if "const EMERGENCIAS_MAQ =" in l)
+        self.assertIn("Deslizamiento carretera norte", linea_js)
+        self.assertNotIn("Lluvia leve", linea_js)
+
+        # Rechaza emergencia de tipo COMUN aunque se fuerce su ID por POST
+        r_tipo = self.client.post("/admin/procesos/maquinarias-desplegadas", data={
+            "id_emergencia": "EMR-2026-000001",
+            "id_maquinaria": "MQR-2026-000001",
+            "unidades_desplegadas": "2",
+        })
+        self.assertEqual(r_tipo.status_code, 200)
+        self.assertIn("tipo MAQUINARIA", r_tipo.get_data(as_text=True))
+
+        # Rechaza unidades <= 0 o >= 10
+        for malo in ("0", "-1", "10", "12"):
+            r_u = self.client.post("/admin/procesos/maquinarias-desplegadas", data={
+                "id_emergencia": "EMR-2026-000002",
+                "id_maquinaria": "MQR-2026-000001",
+                "unidades_desplegadas": malo,
+            })
+            self.assertEqual(r_u.status_code, 200)
+            self.assertIn("menor que 10", r_u.get_data(as_text=True))
+
+        # Crea MDS-2026-000001 con 6 unidades
+        r_ok1 = self.client.post("/admin/procesos/maquinarias-desplegadas", data={
+            "id_emergencia": "EMR-2026-000002",
+            "id_maquinaria": "MQR-2026-000001",
+            "unidades_desplegadas": "6",
+        })
+        self.assertEqual(r_ok1.status_code, 302)
+        self.assertEqual(self.estado_bd["despliegues"][-1], ("MDS-2026-000001", "EMR-2026-000002", "MQR-2026-000001", 6))
+
+        # Rechaza agregar 4 más (6 + 4 = 10 >= 10)
+        r_lim = self.client.post("/admin/procesos/maquinarias-desplegadas", data={
+            "id_emergencia": "EMR-2026-000002",
+            "id_maquinaria": "MQR-2026-000001",
+            "unidades_desplegadas": "4",
+        })
+        self.assertEqual(r_lim.status_code, 200)
+        self.assertIn("disponibles: 3", r_lim.get_data(as_text=True))
+
+        # Permite agregar 3 más (total 9 < 10) -> MDS-2026-000002 y editar MDS-2026-000001 a 5
+        r_ok2 = self.client.post("/admin/procesos/maquinarias-desplegadas", data={
+            "id_emergencia": "EMR-2026-000002",
+            "id_maquinaria": "MQR-2026-000001",
+            "unidades_desplegadas": "3",
+        })
+        self.assertEqual(r_ok2.status_code, 302)
+        self.assertEqual(self.estado_bd["despliegues"][-1][0], "MDS-2026-000002")
+
+        r_ed = self.client.post("/admin/procesos/maquinarias-desplegadas/MDS-2026-000001/editar", data={
+            "id_emergencia": "EMR-2026-000002",
+            "id_maquinaria": "MQR-2026-000001",
+            "unidades_desplegadas": "5",
+        })
+        self.assertEqual(r_ed.status_code, 302)
+        self.assertEqual(self.estado_bd["despliegues"][0][3], 5)
+
+        # Bloqueo para roles no admin
+        self.client.get("/salir")
+        self._login("empleado", "valeria.herrera")
+        self.assertEqual(self.client.get("/admin/procesos/maquinarias-desplegadas").status_code, 403)
+
+    def test_peticiones_denuncia_actividad_mapa_y_sincronizacion_estado(self):
+        self.assertEqual(self._login("admin", "carlos.mendoza").status_code, 302)
+
+        # /peticiones muestra solo las 2 opciones: Agregar denuncia y Consultar (Reporte 4)
+        html_pet = self.client.get("/peticiones").get_data(as_text=True)
+        self.assertIn("/peticiones/nueva", html_pet)
+        self.assertIn("/reportes/4", html_pet)
+
+        # Rechaza fecha pasada en /peticiones/nueva
+        ayer = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        r_pas = self.client.post("/peticiones/nueva", data={
+            "fecha": ayer,
+            "id_categoria": "CAT-2026-000011",
+            "id_zona": "ZON-2026-000001",
+            "id_departamento": "DEP-2026-000003",
+            "nombre_denunciante": "",
+            "contacto": "",
+            "lat": "15.401900",
+            "lng": "-87.795800",
+            "referencia": "Frente a alcaldía",
+            "descripcion": "Bache en avenida central",
+        })
+        self.assertEqual(r_pas.status_code, 200)
+        self.assertIn("no puede ser una fecha u hora pasada", r_pas.get_data(as_text=True))
+
+        # Crea denuncia válida con nombre y contacto NULL y sin enviar id_departamento (se autocompleta desde la categoría)
+        ahora = (datetime.now() + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M")
+        r_ok = self.client.post("/peticiones/nueva", data={
+            "fecha": ahora,
+            "id_categoria": "CAT-2026-000030",
+            "id_zona": "ZON-2026-000001",
+            "id_departamento": "",
+            "nombre_denunciante": "",
+            "contacto": "",
+            "lat": "15.402500",
+            "lng": "-87.794500",
+            "referencia": "Esquina norte del parque",
+            "descripcion": "Solicitud de obra de drenaje pluvial",
+        }, follow_redirects=False)
+        self.assertEqual(r_ok.status_code, 302)
+        self.assertEqual(self.estado_bd["actividades"][-1][0], "ACT-2026-000002")
+        self.assertEqual(self.estado_bd["actividades"][-1][2], "Emitida")
+        den = self.estado_bd["denuncias"][-1]
+        self.assertEqual(den[0], "DEN-2026-000002")
+        self.assertEqual(den[2], "ACT-2026-000002")
+        self.assertEqual(den[5], "DEP-2026-000006")  # id_departamento autocompletado desde CAT-2026-000030
+        self.assertIsNone(den[6])  # Nombre_denunciante NULL
+        self.assertIsNone(den[7])  # Contacto NULL
+        self.assertEqual(den[12], "Emitida")
+
+        # Aparece como pin en /api/incidencias con el color del departamento de la categoría (#A855F7)
+        pins = self.client.get("/api/incidencias").get_json()
+        pin2 = next(p for p in pins if p["id"] == "ACT-2026-000002")
+        self.assertEqual(pin2["depto"], "Gerencia de Proyectos")
+        self.assertEqual(pin2["color"], "#A855F7")
+        self.assertEqual(pin2["conteos"]["denuncias"], 1)
+
+        # Al abrir /actividad/ACT-2026-000002 se ven los 4 apartados (Denuncias, Incidencias, Órdenes, Auditorías)
+        html_act = self.client.get("/actividad/ACT-2026-000002").get_data(as_text=True)
+        self.assertIn("DEN-2026-000002", html_act)
+        self.assertIn("Órdenes de trabajo", html_act)
+        self.assertIn("Auditorías", html_act)
+
+        # Actualizar estado en Actividad sincroniza también Denuncias con el mismo id_actividad
+        r_est = self.client.post("/actividad/ACT-2026-000002/estado", data={"estado": "En proceso"})
+        self.assertEqual(r_est.status_code, 302)
+        self.assertEqual(self.estado_bd["actividades"][-1][2], "En proceso")
+        self.assertEqual(self.estado_bd["denuncias"][-1][12], "En proceso")
+
+        # Un empleado de otro departamento no puede ver ACT-2026-000002 (Gerencia de Proyectos)
+        self.client.get("/salir")
+        self._login("empleado", "valeria.herrera")  # Obras Públicas
+        self.assertEqual(self.client.get("/actividad/ACT-2026-000001").status_code, 200)
+        self.assertEqual(self.client.get("/actividad/ACT-2026-000002").status_code, 403)
+
+    def test_asignar_visita_y_asignar_ruta_protocolo(self):
+        self.assertEqual(self._login("admin", "carlos.mendoza").status_code, 302)
+
+        # /rutas muestra las 2 opciones: Asignar visita y Asignar ruta
+        html_hub = self.client.get("/rutas").get_data(as_text=True)
+        self.assertIn("/rutas/visitas", html_hub)
+        self.assertIn("/rutas/protocolo", html_hub)
+
+        # /rutas/visitas muestra DEN-2026-000001 en estado Emitida
+        html_vis = self.client.get("/rutas/visitas").get_data(as_text=True)
+        self.assertIn("DEN-2026-000001", html_vis)
+
+        # Selección de inspector solo lista usuarios con rol Inspector
+        html_insp = self.client.get("/rutas/visitas/DEN-2026-000001/inspectores").get_data(as_text=True)
+        self.assertIn("Mateo Vargas", html_insp)
+        self.assertNotIn("Valeria Herrera", html_insp)
+
+        # Visita: rechaza instrucciones vacías y fecha pasada
+        ayer = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        r_mal = self.client.post("/rutas/visitas/DEN-2026-000001/asignar/USR-2026-000008", data={
+            "instrucciones": "   ",
+            "fecha_programada": ayer,
+        })
+        self.assertEqual(r_mal.status_code, 200)
+        txt_mal = r_mal.get_data(as_text=True)
+        self.assertIn("instrucciones no pueden estar vacías", txt_mal)
+        self.assertIn("no puede ser una fecha u hora pasada", txt_mal)
+
+        # Visita válida -> crea RUT-2026-000001 (DENUNCIA) y actualiza Denuncias y Actividad a 'Asignada'
+        manana = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        r_ok = self.client.post("/rutas/visitas/DEN-2026-000001/asignar/USR-2026-000008", data={
+            "instrucciones": "Verificar profundidad del bache y tomar fotos",
+            "fecha_programada": manana,
+        }, follow_redirects=False)
+        self.assertEqual(r_ok.status_code, 302)
+        rut1 = self.estado_bd["rutas_bd"][-1]
+        self.assertEqual(rut1[0], "RUT-2026-000001")
+        self.assertEqual(rut1[1], "USR-2026-000008")
+        self.assertEqual(rut1[2], "USR-2026-000001")
+        self.assertEqual(rut1[3], "DENUNCIA")
+        self.assertEqual(rut1[4], "DEN-2026-000001")
+        self.assertEqual(rut1[5], "ZON-2026-000007")
+        self.assertEqual(rut1[11], "Asignada")
+        self.assertEqual(self.estado_bd["denuncias"][0][12], "Asignada")
+        self.assertEqual(self.estado_bd["actividades"][0][2], "Asignada")
+
+        # Ya no aparece DEN-2026-000001 en la tabla de /rutas/visitas (solo muestra Emitida)
+        self.assertIn("0 de 0 emitidas", self.client.get("/rutas/visitas").get_data(as_text=True))
+
+        # Protocolo: rechaza sin zona o fecha pasada
+        r_pmal = self.client.post("/rutas/protocolo/asignar/USR-2026-000009", data={
+            "id_zona": "",
+            "fecha_programada": ayer,
+        })
+        self.assertEqual(r_pmal.status_code, 200)
+        self.assertIn("Seleccione una zona válida", r_pmal.get_data(as_text=True))
+
+        # Protocolo válido -> crea RUT-2026-000002 (PROTOCOLO) con id_denuncia=None y sin alterar denuncias/actividades
+        r_pok = self.client.post("/rutas/protocolo/asignar/USR-2026-000009", data={
+            "id_zona": "ZON-2026-000001",
+            "fecha_programada": manana,
+            "instrucciones": "Recorrido preventivo zona Centro",
+        }, follow_redirects=False)
+        self.assertEqual(r_pok.status_code, 302)
+        rut2 = self.estado_bd["rutas_bd"][-1]
+        self.assertEqual(rut2[0], "RUT-2026-000002")
+        self.assertEqual(rut2[1], "USR-2026-000009")
+        self.assertEqual(rut2[3], "PROTOCOLO")
+        self.assertIsNone(rut2[4])
+        self.assertEqual(rut2[5], "ZON-2026-000001")
+        self.assertEqual(rut2[11], "Asignada")
+
+        # Bloqueo para roles no admin
+        self.client.get("/salir")
+        self._login("inspector", "mateo.vargas")
+        self.assertEqual(self.client.get("/rutas/visitas").status_code, 403)
+        self.assertEqual(self.client.get("/rutas/protocolo").status_code, 403)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block titulo %} - Seleccionar inspector{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}{{ 'Asignar visita' if denuncia else 'Asignar ruta de protocolo' }}{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('rutas_visitas') if denuncia else url_for('rutas') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    {% if denuncia %}
+    <div class="admin-form-card" style="padding:18px 22px">
+        <div class="admin-form-head" style="margin-bottom:0; padding-bottom:0; border-bottom:0">
+            <div>
+                <span class="admin-badge">Denuncia seleccionada · {{ denuncia.id }}</span>
+                <h2 style="font-size:1.15rem; margin-top:6px">{{ denuncia.categoria }} · {{ denuncia.zona }}</h2>
+                <p>{{ denuncia.descripcion }}{% if denuncia.referencia %} — <em>Ref: {{ denuncia.referencia }}</em>{% endif %}</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">{{ denuncia.id_actividad }}</span>
+                <span class="proc-tabla">{{ '%.5f'|format(denuncia.lat) }}, {{ '%.5f'|format(denuncia.lng) }}</span>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <div>
+                <span class="admin-badge">{{ 'Paso 2 · Elegir inspector' if denuncia else 'Ruta de protocolo · Elegir inspector' }}</span>
+                <h3 style="margin-top:6px">Seleccione un inspector</h3>
+            </div>
+            <span class="admin-pill" id="conteo-insp">{{ inspectores|length }} de {{ inspectores|length }} inspectores</span>
+        </div>
+
+        <form class="admin-filtros" id="form-f-insp" aria-label="Filtros de inspectores" autocomplete="off">
+            <label for="f-insp-nombre">
+                Nombre
+                <input id="f-insp-nombre" type="text" placeholder="Todos" autocomplete="off">
+            </label>
+            <label for="f-insp-id">
+                Código / ID
+                <input id="f-insp-id" type="text" placeholder="USR-2026-..." autocomplete="off">
+            </label>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Aplicar filtros</button>
+            <button type="button" class="btn-filtro" id="f-insp-limpiar">Limpiar</button>
+        </form>
+
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Código / ID</th>
+                        <th>Nombre completo</th>
+                        <th>Usuario</th>
+                        <th>Correo</th>
+                        <th style="width:155px">Acción</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-insp">
+                {% for u in inspectores %}
+                    <tr data-id="{{ u.id|lower }}" data-nombre="{{ u.nombre|lower }}">
+                        <td><span class="proc-tabla">{{ u.id }}</span></td>
+                        <td><strong>{{ u.nombre }}</strong></td>
+                        <td><code>{{ u.usuario }}</code></td>
+                        <td>{{ u.correo }}</td>
+                        <td>
+                            {% if denuncia %}
+                            <a class="btn" style="padding:7px 14px; font-size:.82rem" href="{{ url_for('rutas_visita_asignar', did=denuncia.id, iid=u.id) }}">Seleccionar →</a>
+                            {% else %}
+                            <a class="btn" style="padding:7px 14px; font-size:.82rem" href="{{ url_for('rutas_protocolo_asignar', iid=u.id) }}">Seleccionar →</a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="5" class="vacio">No hay inspectores registrados en la base de datos.</td></tr>
+                {% endfor %}
+                    <tr id="fila-insp-vacia" hidden><td colspan="5" class="vacio">Ningún inspector coincide con los filtros aplicados.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<script>
+const fINombre = document.getElementById("f-insp-nombre");
+const fIId = document.getElementById("f-insp-id");
+const fILimpiar = document.getElementById("f-insp-limpiar");
+const formFI = document.getElementById("form-f-insp");
+const filasI = Array.from(document.querySelectorAll("#tbody-insp tr[data-id]"));
+const filaIVacia = document.getElementById("fila-insp-vacia");
+const conteoI = document.getElementById("conteo-insp");
+
+function normI(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+function filtrarInsp() {
+    const nom = normI(fINombre.value);
+    const iid = normI(fIId.value);
+    let vis = 0;
+    filasI.forEach((tr) => {
+        const ok = (!nom || normI(tr.dataset.nombre).includes(nom))
+                && (!iid || normI(tr.dataset.id).includes(iid));
+        tr.hidden = !ok;
+        if (ok) vis++;
+    });
+    if (filaIVacia) filaIVacia.hidden = vis > 0 || filasI.length === 0;
+    if (conteoI) conteoI.textContent = `${vis} de ${filasI.length} inspectores`;
+}
+if (formFI) formFI.addEventListener("submit", (e) => { e.preventDefault(); filtrarInsp(); });
+[fINombre, fIId].forEach((el) => el && el.addEventListener("input", filtrarInsp));
+if (fILimpiar) fILimpiar.addEventListener("click", () => { fINombre.value = ""; fIId.value = ""; filtrarInsp(); });
+</script>
+{% endblock %}

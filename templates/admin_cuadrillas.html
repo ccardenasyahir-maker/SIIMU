@@ -62,17 +62,18 @@
             <span class="admin-pill" id="conteo-cua">{{ cuadrillas|length }} de {{ cuadrillas|length }} registradas</span>
         </div>
 
-        <div class="admin-filtros" aria-label="Filtros de cuadrillas">
+        <form class="admin-filtros" id="form-f-cua" aria-label="Filtros de cuadrillas" autocomplete="off">
             <label for="f-cua-nombre">
                 Nombre
-                <input id="f-cua-nombre" type="text" placeholder="Buscar por nombre..." autocomplete="off">
+                <input id="f-cua-nombre" type="text" placeholder="Todas" autocomplete="off">
             </label>
             <label for="f-cua-id">
-                ID Cuadrilla
-                <input id="f-cua-id" type="text" placeholder="Ej. CUA-2026-000001" autocomplete="off">
+                ID
+                <input id="f-cua-id" type="text" placeholder="CUA-2026-..." autocomplete="off">
             </label>
-            <button type="button" class="btn btn-gris" id="f-cua-limpiar">Limpiar</button>
-        </div>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Aplicar filtros</button>
+            <button type="button" class="btn-filtro" id="f-cua-limpiar">Limpiar</button>
+        </form>
 
         <div class="tabla-limpia">
             <table>
@@ -128,6 +129,8 @@ function filtrarCuadrillas() {
     if (conteoCua) conteoCua.textContent = `${visibles} de ${filasCua.length} registradas`;
 }
 
+const formFCua = document.getElementById("form-f-cua");
+if (formFCua) formFCua.addEventListener("submit", (ev) => { ev.preventDefault(); filtrarCuadrillas(); });
 [fCuaNombre, fCuaId].forEach((el) => el && el.addEventListener("input", filtrarCuadrillas));
 if (fCuaLimpiar) {
     fCuaLimpiar.addEventListener("click", () => {

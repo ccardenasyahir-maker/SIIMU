@@ -76,11 +76,11 @@
             <span class="admin-pill" id="conteo-categorias">{{ categorias|length }} de {{ categorias|length }} registradas</span>
         </div>
 
-        <div class="admin-filtros" aria-label="Filtros de categorías">
+        <form class="admin-filtros" id="form-f-cat" aria-label="Filtros de categorías" autocomplete="off">
             <label for="f-cat-depto">
                 Departamento
                 <select id="f-cat-depto">
-                    <option value="">Todos los departamentos</option>
+                    <option value="">Todos</option>
                     {% for d in departamentos %}
                     <option value="{{ d.id }}">{{ d.nombre }}</option>
                     {% endfor %}
@@ -97,14 +97,15 @@
             </label>
             <label for="f-cat-nombre">
                 Nombre
-                <input id="f-cat-nombre" type="text" placeholder="Buscar categoría..." autocomplete="off">
+                <input id="f-cat-nombre" type="text" placeholder="Todas" autocomplete="off">
             </label>
             <label for="f-cat-id">
-                ID Categoría
-                <input id="f-cat-id" type="text" placeholder="Ej. CAT-2026-000031" autocomplete="off">
+                ID
+                <input id="f-cat-id" type="text" placeholder="CAT-2026-..." autocomplete="off">
             </label>
-            <button type="button" class="btn btn-gris" id="f-cat-limpiar">Limpiar</button>
-        </div>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Aplicar filtros</button>
+            <button type="button" class="btn-filtro" id="f-cat-limpiar">Limpiar</button>
+        </form>
 
         <div class="tabla-limpia">
             <table>
@@ -169,6 +170,8 @@ function filtrarCategorias() {
     if (conteoCat) conteoCat.textContent = `${visibles} de ${filasCat.length} registradas`;
 }
 
+const formFCat = document.getElementById("form-f-cat");
+if (formFCat) formFCat.addEventListener("submit", (ev) => { ev.preventDefault(); filtrarCategorias(); });
 [fCatDepto, fCatPrio, fCatNombre, fCatId].forEach((el) => el && el.addEventListener("input", filtrarCategorias));
 if (fCatLimpiar) {
     fCatLimpiar.addEventListener("click", () => {

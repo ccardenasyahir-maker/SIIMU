@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block titulo %} - Asignar visita {{ denuncia.id }}{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Asignar visita{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('rutas_visita_inspectores', did=denuncia.id) }}">← Cambiar inspector</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">Asignar visita · Tipo DENUNCIA</span>
+                <h2>Confirmar asignación de visita</h2>
+                <p>Se registrará en <code>dbo.Asignar_rutas</code> con estado <strong>Asignada</strong> y se actualizará automáticamente el estado en <code>dbo.Denuncias</code> y <code>dbo.Actividad</code>.</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">ID Ruta: automático (RUT-2026-000XXX)</span>
+                <span class="admin-pill">Tipo: DENUNCIA</span>
+                <span class="admin-pill">Estado: Asignada</span>
+            </div>
+        </div>
+
+        <div class="resumen" style="margin-bottom:18px; display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px 18px; font-size:.88rem;">
+            <div><small style="color:var(--gris);display:block">Inspector asignado</small><strong>{{ insp.nombre }}</strong> <span class="proc-tabla">{{ insp.id }}</span></div>
+            <div><small style="color:var(--gris);display:block">Asignado por</small><strong>{{ sesion.nombre }}</strong> <span class="proc-tabla">{{ sesion.uid }}</span></div>
+            <div><small style="color:var(--gris);display:block">Denuncia / Actividad</small><span class="proc-tabla">{{ denuncia.id }}</span> · <span class="proc-tabla">{{ denuncia.id_actividad }}</span></div>
+            <div><small style="color:var(--gris);display:block">Zona (de la denuncia)</small><strong>{{ denuncia.zona }}</strong> <span class="proc-tabla">{{ denuncia.id_zona }}</span></div>
+            <div><small style="color:var(--gris);display:block">Coordenadas (de la denuncia)</small><span class="proc-tabla">{{ denuncia.lat }}, {{ denuncia.lng }}</span></div>
+            <div><small style="color:var(--gris);display:block">Categoría</small><strong>{{ denuncia.categoria }}</strong></div>
+        </div>
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">Datos de la asignación (dbo.Asignar_rutas)</h3>
+                <div class="form-grid-2">
+                    <label for="fecha_programada">
+                        Fecha y hora programada
+                        <input id="fecha_programada" name="fecha_programada" type="datetime-local" min="{{ ahora_min }}" value="{{ valores.fecha_programada }}" required>
+                        <span class="campo-ayuda">Obligatoria. No puede ser una fecha u hora pasada.</span>
+                    </label>
+
+                    <label>
+                        Fecha de asignación
+                        <input type="text" value="Se registra automáticamente al enviar" disabled>
+                        <span class="campo-ayuda">Fecha y hora exacta del envío del formulario.</span>
+                    </label>
+
+                    <label class="campo-full" for="instrucciones">
+                        Instrucciones para el inspector
+                        <textarea id="instrucciones" name="instrucciones" rows="4"
+                                  placeholder="Indique qué debe verificar, fotografiar o reportar el inspector en sitio..."
+                                  style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.instrucciones }}</textarea>
+                        <span class="campo-ayuda">Campo obligatorio.</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">Asignar visita</button>
+                <a class="btn btn-gris" href="{{ url_for('rutas_visitas') }}">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</section>
+{% endblock %}

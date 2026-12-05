@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block titulo %} - Asignar visita{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Asignar visita{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('rutas') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <div>
+                <span class="admin-badge">Asignar visita · Denuncias emitidas</span>
+                <h3 style="margin-top:6px">Denuncias pendientes de asignación (Estado: Emitida)</h3>
+            </div>
+            <span class="admin-pill" id="conteo-vis">{{ denuncias|length }} de {{ denuncias|length }} emitidas</span>
+        </div>
+
+        <form class="admin-filtros" id="form-f-vis" aria-label="Filtros de denuncias emitidas" autocomplete="off">
+            <label for="f-vis-depto">
+                Departamento
+                <select id="f-vis-depto">
+                    <option value="">Todos</option>
+                    {% for d in departamentos %}
+                    <option value="{{ d.id }}">{{ d.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label for="f-vis-zona">
+                Zona
+                <select id="f-vis-zona">
+                    <option value="">Todas</option>
+                    {% for z in zonas %}
+                    <option value="{{ z.id }}">{{ z.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label for="f-vis-q">
+                Categoría / ID
+                <input id="f-vis-q" type="text" placeholder="DEN-2026-..." autocomplete="off">
+            </label>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Aplicar filtros</button>
+            <button type="button" class="btn-filtro" id="f-vis-limpiar">Limpiar</button>
+        </form>
+
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID Denuncia / Act.</th>
+                        <th>Fecha</th>
+                        <th>Categoría / Depto.</th>
+                        <th>Zona</th>
+                        <th>Denunciante / Contacto</th>
+                        <th>Referencia y Descripción</th>
+                        <th>Coordenadas</th>
+                        <th style="width:115px">Acción</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-vis">
+                {% for d in denuncias %}
+                    <tr data-id="{{ d.id|lower }}" data-depto="{{ d.id_departamento }}" data-zona="{{ d.id_zona }}"
+                        data-q="{{ (d.id ~ ' ' ~ d.id_actividad ~ ' ' ~ d.categoria ~ ' ' ~ d.descripcion)|lower }}">
+                        <td>
+                            <span class="proc-tabla">{{ d.id }}</span><br>
+                            <small class="proc-tabla">{{ d.id_actividad }}</small>
+                        </td>
+                        <td>{{ d.fecha_txt }}</td>
+                        <td>
+                            <strong>{{ d.categoria }}</strong>
+                            <span class="prio-badge prio-{{ d.prioridad|lower }}" style="margin-left:4px">{{ d.prioridad }}</span><br>
+                            <small>{{ d.departamento }}</small>
+                        </td>
+                        <td>{{ d.zona }}</td>
+                        <td>{{ d.denunciante }}<br><small>{{ d.contacto }}</small></td>
+                        <td>
+                            {% if d.referencia %}<small><b>Ref:</b> {{ d.referencia }}</small><br>{% endif %}
+                            {{ d.descripcion }}
+                        </td>
+                        <td><small class="proc-tabla">{{ '%.5f'|format(d.lat) }}, {{ '%.5f'|format(d.lng) }}</small></td>
+                        <td>
+                            <a class="btn" style="padding:7px 14px; font-size:.82rem" href="{{ url_for('rutas_visita_inspectores', did=d.id) }}">Asignar</a>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="8" class="vacio">No hay denuncias en estado <strong>Emitida</strong> pendientes de asignar.</td></tr>
+                {% endfor %}
+                    <tr id="fila-vis-vacia" hidden><td colspan="8" class="vacio">Ninguna denuncia coincide con los filtros aplicados.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<script>
+const fVDepto = document.getElementById("f-vis-depto");
+const fVZona = document.getElementById("f-vis-zona");
+const fVQ = document.getElementById("f-vis-q");
+const fVLimpiar = document.getElementById("f-vis-limpiar");
+const formFV = document.getElementById("form-f-vis");
+const filasV = Array.from(document.querySelectorAll("#tbody-vis tr[data-id]"));
+const filaVVacia = document.getElementById("fila-vis-vacia");
+const conteoV = document.getElementById("conteo-vis");
+
+function normV(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+function filtrarVisitas() {
+    const dep = fVDepto.value;
+    const zon = fVZona.value;
+    const q = normV(fVQ.value);
+    let vis = 0;
+    filasV.forEach((tr) => {
+        const ok = (!dep || tr.dataset.depto === dep)
+                && (!zon || tr.dataset.zona === zon)
+                && (!q || normV(tr.dataset.q).includes(q));
+        tr.hidden = !ok;
+        if (ok) vis++;
+    });
+    if (filaVVacia) filaVVacia.hidden = vis > 0 || filasV.length === 0;
+    if (conteoV) conteoV.textContent = `${vis} de ${filasV.length} emitidas`;
+}
+if (formFV) formFV.addEventListener("submit", (e) => { e.preventDefault(); filtrarVisitas(); });
+[fVDepto, fVZona, fVQ].forEach((el) => el && el.addEventListener("input", filtrarVisitas));
+if (fVLimpiar) fVLimpiar.addEventListener("click", () => { fVDepto.value = ""; fVZona.value = ""; fVQ.value = ""; filtrarVisitas(); });
+</script>
+{% endblock %}

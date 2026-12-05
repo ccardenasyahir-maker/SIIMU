@@ -1,0 +1,290 @@
+{% extends "base.html" %}
+{% block titulo %} - {{ 'Editar maquinaria desplegada' if editando else 'Maquinarias desplegadas' }}{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Procesos administrativos{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('admin_procesos') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">04 · Despliegue · Solo Administrador</span>
+                <h2>{{ 'Editar maquinaria desplegada' if editando else 'Maquinarias desplegadas' }}</h2>
+                <p>Asigne unidades de maquinaria para atender emergencias de tipo <strong>MAQUINARIA</strong> en <code>dbo.Maquinarias_desplegadas</code>.</p>
+            </div>
+            <div class="admin-id-badges">
+                {% if editando %}
+                    <span class="proc-tabla">Editando ID: {{ editando.id }}</span>
+                {% else %}
+                    <span class="proc-tabla">ID Despliegue: automático (MDS-2026-000XXX)</span>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if not emergencias or not maquinarias %}
+        <div class="resumen" style="margin-bottom:16px">
+            {% if not emergencias %}
+                Todavía no hay emergencias de tipo <strong>MAQUINARIA</strong> registradas. <a href="{{ url_for('admin_emergencias') }}">Registrar una emergencia</a>.<br>
+            {% endif %}
+            {% if not maquinarias %}
+                Todavía no hay maquinarias registradas en el catálogo. <a href="{{ url_for('admin_maquinaria') }}">Agregar maquinaria</a>.
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">Datos del despliegue (dbo.Maquinarias_desplegadas)</h3>
+                <div class="form-grid-2">
+                    <label for="buscar-emergencia">
+                        Emergencia (solo tipo MAQUINARIA)
+                        <div class="combo-wrap">
+                            <input id="buscar-emergencia" name="emergencia_nombre" type="text"
+                                   value="{{ valores.emergencia_nombre }}" placeholder="Escriba el nombre de la emergencia..."
+                                   autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                                   data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                            <input id="id_emergencia" name="id_emergencia" type="hidden" value="{{ valores.id_emergencia }}">
+                            <div class="combo-lista" id="lista-emergencias" hidden></div>
+                        </div>
+                        <span class="combo-id-sel {{ 'ok' if valores.id_emergencia else '' }}" id="badge-id-emergencia">
+                            ID emergencia: <code>{{ valores.id_emergencia or 'Sin seleccionar' }}</code>
+                        </span>
+                    </label>
+
+                    <label for="buscar-maquinaria">
+                        Maquinaria
+                        <div class="combo-wrap">
+                            <input id="buscar-maquinaria" name="maquinaria_nombre" type="text"
+                                   value="{{ valores.maquinaria_nombre }}" placeholder="Escriba el modelo de maquinaria..."
+                                   autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                                   data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                            <input id="id_maquinaria" name="id_maquinaria" type="hidden" value="{{ valores.id_maquinaria }}">
+                            <div class="combo-lista" id="lista-maquinarias" hidden></div>
+                        </div>
+                        <span class="combo-id-sel {{ 'ok' if valores.id_maquinaria else '' }}" id="badge-id-maquinaria">
+                            ID maquinaria: <code>{{ valores.id_maquinaria or 'Sin seleccionar' }}</code>
+                        </span>
+                    </label>
+
+                    <label for="unidades_desplegadas">
+                        Unidades desplegadas
+                        <input id="unidades_desplegadas" name="unidades_desplegadas" type="number"
+                               min="1" max="9" step="1" inputmode="numeric"
+                               value="{{ valores.unidades_desplegadas }}" placeholder="1 a 9"
+                               autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                               data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                        <span class="campo-ayuda">Número entero positivo menor que 10 (máximo 9 unidades en total por emergencia).</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">{{ 'Guardar cambios' if editando else 'Registrar despliegue' }}</button>
+                {% if editando %}
+                    <a class="btn btn-gris" href="{{ url_for('admin_maquinarias_desplegadas') }}">Cancelar edición</a>
+                {% else %}
+                    <a class="btn btn-gris" href="{{ url_for('admin_procesos') }}">Cancelar</a>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <h3>Maquinarias desplegadas registradas</h3>
+            <span class="admin-pill" id="conteo-mds">{{ despliegues|length }} de {{ despliegues|length }} registrados</span>
+        </div>
+
+        <form class="admin-filtros" id="form-f-mds" aria-label="Filtros de maquinarias desplegadas" autocomplete="off">
+            <label for="f-mds-emr">
+                Emergencia
+                <input id="f-mds-emr" type="text" placeholder="Todas" autocomplete="off">
+            </label>
+            <label for="f-mds-maq">
+                Maquinaria
+                <input id="f-mds-maq" type="text" placeholder="Todas" autocomplete="off">
+            </label>
+            <label for="f-mds-id">
+                ID
+                <input id="f-mds-id" type="text" placeholder="MDS-2026-..." autocomplete="off">
+            </label>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Aplicar filtros</button>
+            <button type="button" class="btn-filtro" id="f-mds-limpiar">Limpiar</button>
+        </form>
+
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID Despliegue</th>
+                        <th>Emergencia</th>
+                        <th>Maquinaria</th>
+                        <th>Unidades</th>
+                        <th style="width:105px">Acción</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-mds">
+                {% for d in despliegues %}
+                    <tr data-id="{{ d.id|lower }}" data-emr="{{ (d.emergencia ~ ' ' ~ d.id_emergencia)|lower }}" data-maq="{{ (d.maquinaria ~ ' ' ~ d.id_maquinaria)|lower }}">
+                        <td><span class="proc-tabla">{{ d.id }}</span></td>
+                        <td><strong>{{ d.emergencia }}</strong><br><small class="proc-tabla">{{ d.id_emergencia }}</small></td>
+                        <td><strong>{{ d.maquinaria }}</strong><br><small class="proc-tabla">{{ d.id_maquinaria }}</small></td>
+                        <td><span class="admin-pill">{{ d.unidades }}</span></td>
+                        <td><a class="proc-accion" href="{{ url_for('admin_maquinarias_desplegadas_editar', mdid=d.id) }}">✎ Editar</a></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="5" class="vacio">Todavía no hay maquinarias desplegadas registradas.</td></tr>
+                {% endfor %}
+                    <tr id="fila-mds-vacia" hidden><td colspan="5" class="vacio">Ningún registro coincide con los filtros aplicados.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<script>
+const EMERGENCIAS_MAQ = {{ emergencias|tojson }};
+const MAQUINARIAS_CAT = {{ maquinarias|tojson }};
+
+function normTxt(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+function inicializarBuscador({ inputId, hiddenId, listaId, badgeId, etiqueta, datos, campoNombre, vacioTexto }) {
+    const inp = document.getElementById(inputId);
+    const hid = document.getElementById(hiddenId);
+    const lista = document.getElementById(listaId);
+    const badge = document.getElementById(badgeId);
+
+    function actualizarBadge(idVal) {
+        badge.classList.toggle("ok", Boolean(idVal));
+        badge.innerHTML = `${etiqueta}: <code>${idVal || "Sin seleccionar"}</code>`;
+    }
+
+    function seleccionar(item) {
+        inp.value = item[campoNombre];
+        hid.value = item.id;
+        actualizarBadge(item.id);
+        lista.hidden = true;
+    }
+
+    function renderizar() {
+        const q = normTxt(inp.value);
+        const coincidencias = datos.filter((item) =>
+            !q || normTxt(item[campoNombre]).includes(q) || normTxt(item.id).includes(q)
+        );
+        lista.innerHTML = "";
+        if (!coincidencias.length) {
+            const div = document.createElement("div");
+            div.className = "combo-vacio";
+            div.textContent = vacioTexto;
+            lista.appendChild(div);
+        } else {
+            coincidencias.slice(0, 12).forEach((item) => {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "combo-opcion";
+                const strong = document.createElement("strong");
+                strong.textContent = item[campoNombre];
+                const small = document.createElement("small");
+                small.textContent = item.id;
+                btn.append(strong, small);
+                btn.addEventListener("mousedown", (ev) => {
+                    ev.preventDefault();
+                    seleccionar(item);
+                });
+                lista.appendChild(btn);
+            });
+        }
+        lista.hidden = false;
+    }
+
+    inp.addEventListener("focus", renderizar);
+    inp.addEventListener("input", () => {
+        const q = normTxt(inp.value);
+        const exacto = datos.find((item) => normTxt(item[campoNombre]) === q);
+        if (exacto) {
+            hid.value = exacto.id;
+            actualizarBadge(exacto.id);
+        } else {
+            hid.value = "";
+            actualizarBadge("");
+        }
+        renderizar();
+    });
+    inp.addEventListener("blur", () => {
+        setTimeout(() => { lista.hidden = true; }, 120);
+    });
+}
+
+inicializarBuscador({
+    inputId: "buscar-emergencia",
+    hiddenId: "id_emergencia",
+    listaId: "lista-emergencias",
+    badgeId: "badge-id-emergencia",
+    etiqueta: "ID emergencia",
+    datos: EMERGENCIAS_MAQ,
+    campoNombre: "nombre",
+    vacioTexto: "No hay emergencias de tipo MAQUINARIA que coincidan.",
+});
+
+inicializarBuscador({
+    inputId: "buscar-maquinaria",
+    hiddenId: "id_maquinaria",
+    listaId: "lista-maquinarias",
+    badgeId: "badge-id-maquinaria",
+    etiqueta: "ID maquinaria",
+    datos: MAQUINARIAS_CAT,
+    campoNombre: "modelo",
+    vacioTexto: "No hay maquinarias que coincidan.",
+});
+
+// Filtros horizontales de la tabla
+const fMdsEmr = document.getElementById("f-mds-emr");
+const fMdsMaq = document.getElementById("f-mds-maq");
+const fMdsId = document.getElementById("f-mds-id");
+const fMdsLimpiar = document.getElementById("f-mds-limpiar");
+const formFMds = document.getElementById("form-f-mds");
+const filasMds = Array.from(document.querySelectorAll("#tbody-mds tr[data-id]"));
+const filaMdsVacia = document.getElementById("fila-mds-vacia");
+const conteoMds = document.getElementById("conteo-mds");
+
+function filtrarMds() {
+    const emr = normTxt(fMdsEmr.value);
+    const maq = normTxt(fMdsMaq.value);
+    const mid = normTxt(fMdsId.value);
+    let visibles = 0;
+
+    filasMds.forEach((tr) => {
+        const mostrar = (!emr || normTxt(tr.dataset.emr).includes(emr))
+                     && (!maq || normTxt(tr.dataset.maq).includes(maq))
+                     && (!mid || normTxt(tr.dataset.id).includes(mid));
+        tr.hidden = !mostrar;
+        if (mostrar) visibles++;
+    });
+
+    if (filaMdsVacia) filaMdsVacia.hidden = visibles > 0 || filasMds.length === 0;
+    if (conteoMds) conteoMds.textContent = `${visibles} de ${filasMds.length} registrados`;
+}
+
+if (formFMds) formFMds.addEventListener("submit", (ev) => { ev.preventDefault(); filtrarMds(); });
+[fMdsEmr, fMdsMaq, fMdsId].forEach((el) => el && el.addEventListener("input", filtrarMds));
+if (fMdsLimpiar) {
+    fMdsLimpiar.addEventListener("click", () => {
+        fMdsEmr.value = "";
+        fMdsMaq.value = "";
+        fMdsId.value = "";
+        filtrarMds();
+    });
+}
+</script>
+{% endblock %}

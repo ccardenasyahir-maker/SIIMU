@@ -408,9 +408,9 @@ CREATE TABLE Ahorro_Reprocesos_Movimientos (
         FOREIGN KEY (id_config) REFERENCES Ahorro_Reprocesos_Config (id)
 );
 
+
 CREATE TABLE Asignar_rutas (
     id VARCHAR(30) PRIMARY KEY,              -- ej. RUT-2026-000001
-    id_actividad VARCHAR(30) NOT NULL,
     id_inspector VARCHAR(30) NOT NULL,
     id_asignado_por VARCHAR(30) NOT NULL,    -- Jefe o Administrador que asigna
     tipo_ruta VARCHAR(20) NOT NULL,          -- 'DENUNCIA' o 'PROTOCOLO'
@@ -423,8 +423,6 @@ CREATE TABLE Asignar_rutas (
     fecha_asignacion DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
     Estado VARCHAR(50) NOT NULL DEFAULT 'Asignada',
 
-    CONSTRAINT fk_rutas_actividad
-        FOREIGN KEY (id_actividad) REFERENCES Actividad (id),
     CONSTRAINT fk_rutas_inspector
         FOREIGN KEY (id_inspector) REFERENCES Usuarios (id),
     CONSTRAINT fk_rutas_asignado_por
@@ -444,3 +442,7 @@ CREATE TABLE Asignar_rutas (
             (tipo_ruta = 'PROTOCOLO' AND id_denuncia IS NULL AND id_zona IS NOT NULL)
         )
 );
+GO
+
+select * from Cuadrillas
+select * from Emergencias

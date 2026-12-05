@@ -115,11 +115,11 @@
             <span class="admin-pill" id="conteo-usuarios">{{ usuarios|length }} de {{ usuarios|length }} registrados</span>
         </div>
 
-        <div class="admin-filtros" aria-label="Filtros de usuarios">
+        <form class="admin-filtros" id="form-f-usr" aria-label="Filtros de usuarios" autocomplete="off">
             <label for="f-usr-depto">
                 Departamento
                 <select id="f-usr-depto">
-                    <option value="">Todos los departamentos</option>
+                    <option value="">Todos</option>
                     {% for d in departamentos %}
                     <option value="{{ d.id }}">{{ d.nombre }}</option>
                     {% endfor %}
@@ -127,14 +127,15 @@
             </label>
             <label for="f-usr-nombre">
                 Nombre
-                <input id="f-usr-nombre" type="text" placeholder="Buscar por nombre..." autocomplete="off">
+                <input id="f-usr-nombre" type="text" placeholder="Todos" autocomplete="off">
             </label>
             <label for="f-usr-id">
-                ID Usuario
-                <input id="f-usr-id" type="text" placeholder="Ej. USR-2026-000012" autocomplete="off">
+                ID
+                <input id="f-usr-id" type="text" placeholder="USR-2026-..." autocomplete="off">
             </label>
-            <button type="button" class="btn btn-gris" id="f-usr-limpiar">Limpiar</button>
-        </div>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Aplicar filtros</button>
+            <button type="button" class="btn-filtro" id="f-usr-limpiar">Limpiar</button>
+        </form>
 
         <div class="tabla-limpia">
             <table>
@@ -236,6 +237,8 @@ function filtrarUsuarios() {
     if (conteo) conteo.textContent = `${visibles} de ${filas.length} registrados`;
 }
 
+const formFUsr = document.getElementById("form-f-usr");
+if (formFUsr) formFUsr.addEventListener("submit", (ev) => { ev.preventDefault(); filtrarUsuarios(); });
 [fDepto, fNombre, fId].forEach((el) => el && el.addEventListener("input", filtrarUsuarios));
 if (fLimpiar) {
     fLimpiar.addEventListener("click", () => {

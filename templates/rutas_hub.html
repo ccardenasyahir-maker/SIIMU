@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import ic_peticiones, ic_rutas %}
+{% block titulo %} - Asignar rutas{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Asignar rutas{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('panel') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-hero">
+        <div class="admin-hero-info">
+            <span class="admin-badge">Asignar rutas · Solo Administrador</span>
+            <h2>Asignación de trabajo a inspectores</h2>
+            <p>Elija si desea asignar una visita a partir de una denuncia emitida o programar una ruta de protocolo por zona.</p>
+        </div>
+    </div>
+
+    <div class="admin-grid">
+        <a class="admin-card" href="{{ url_for('rutas_visitas') }}">
+            <div class="admin-card-top">
+                <span class="admin-ico">{{ ic_peticiones() }}</span>
+                <span class="admin-pill">{{ pendientes }} denuncia(s) emitida(s)</span>
+            </div>
+            <div>
+                <h4>Asignar visita</h4>
+                <p>Consulte las denuncias con estado <strong>Emitida</strong>, elija un inspector y genere la visita (<code>DENUNCIA</code>) actualizando el estado a <strong>Asignada</strong>.</p>
+            </div>
+            <div class="admin-card-foot">
+                <span>Ver denuncias emitidas</span>
+                <span aria-hidden="true">→</span>
+            </div>
+        </a>
+
+        <a class="admin-card" href="{{ url_for('rutas_protocolo') }}">
+            <div class="admin-card-top">
+                <span class="admin-ico">{{ ic_rutas() }}</span>
+                <span class="admin-pill">Tipo PROTOCOLO</span>
+            </div>
+            <div>
+                <h4>Asignar ruta</h4>
+                <p>Seleccione un inspector y programe una ruta de recorrido preventivo (<code>PROTOCOLO</code>) en una zona específica del municipio.</p>
+            </div>
+            <div class="admin-card-foot">
+                <span>Programar ruta de protocolo</span>
+                <span aria-hidden="true">→</span>
+            </div>
+        </a>
+    </div>
+
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <h3>Rutas registradas en <code>dbo.Asignar_rutas</code></h3>
+            <span class="admin-pill" id="conteo-rutas">{{ rutas|length }} de {{ rutas|length }} registradas</span>
+        </div>
+
+        <form class="admin-filtros" id="form-f-rutas" aria-label="Filtros de rutas asignadas" autocomplete="off">
+            <label for="f-rut-tipo">
+                Tipo
+                <select id="f-rut-tipo">
+                    <option value="">Todos</option>
+                    <option value="denuncia">DENUNCIA</option>
+                    <option value="protocolo">PROTOCOLO</option>
+                </select>
+            </label>
+            <label for="f-rut-insp">
+                Inspector
+                <input id="f-rut-insp" type="text" placeholder="Todos" autocomplete="off">
+            </label>
+            <label for="f-rut-zona">
+                Zona
+                <input id="f-rut-zona" type="text" placeholder="Todas" autocomplete="off">
+            </label>
+            <label for="f-rut-id">
+                ID
+                <input id="f-rut-id" type="text" placeholder="RUT-2026-..." autocomplete="off">
+            </label>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Aplicar filtros</button>
+            <button type="button" class="btn-filtro" id="f-rut-limpiar">Limpiar</button>
+        </form>
+
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID Ruta</th>
+                        <th>Tipo</th>
+                        <th>Inspector</th>
+                        <th>Zona / Denuncia</th>
+                        <th>Programada</th>
+                        <th>Asignada el</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-rutas">
+                {% for r in rutas %}
+                    <tr data-id="{{ r.id|lower }}" data-tipo="{{ r.tipo_ruta|lower }}" data-insp="{{ (r.inspector ~ ' ' ~ r.id_inspector)|lower }}" data-zona="{{ r.zona|lower }}">
+                        <td><span class="proc-tabla">{{ r.id }}</span></td>
+                        <td><span class="admin-pill">{{ r.tipo_ruta }}</span></td>
+                        <td><strong>{{ r.inspector }}</strong><br><small class="proc-tabla">{{ r.id_inspector }}</small></td>
+                        <td>{{ r.zona }}{% if r.id_denuncia %}<br><small class="proc-tabla">{{ r.id_denuncia }}</small>{% endif %}</td>
+                        <td>{{ r.fecha_programada_txt }}</td>
+                        <td>{{ r.fecha_asignacion_txt }}</td>
+                        <td><span class="prio-badge prio-media">{{ r.estado }}</span></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="7" class="vacio">Todavía no hay rutas asignadas en la base de datos.</td></tr>
+                {% endfor %}
+                    <tr id="fila-rut-vacia" hidden><td colspan="7" class="vacio">Ninguna ruta coincide con los filtros aplicados.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<script>
+const fRTipo = document.getElementById("f-rut-tipo");
+const fRInsp = document.getElementById("f-rut-insp");
+const fRZona = document.getElementById("f-rut-zona");
+const fRId = document.getElementById("f-rut-id");
+const fRLimpiar = document.getElementById("f-rut-limpiar");
+const formFR = document.getElementById("form-f-rutas");
+const filasR = Array.from(document.querySelectorAll("#tbody-rutas tr[data-id]"));
+const filaRVacia = document.getElementById("fila-rut-vacia");
+const conteoR = document.getElementById("conteo-rutas");
+
+function normR(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+function filtrarRutas() {
+    const tipo = fRTipo.value;
+    const insp = normR(fRInsp.value);
+    const zona = normR(fRZona.value);
+    const rid = normR(fRId.value);
+    let vis = 0;
+    filasR.forEach((tr) => {
+        const ok = (!tipo || tr.dataset.tipo === tipo)
+                && (!insp || normR(tr.dataset.insp).includes(insp))
+                && (!zona || normR(tr.dataset.zona).includes(zona))
+                && (!rid || normR(tr.dataset.id).includes(rid));
+        tr.hidden = !ok;
+        if (ok) vis++;
+    });
+    if (filaRVacia) filaRVacia.hidden = vis > 0 || filasR.length === 0;
+    if (conteoR) conteoR.textContent = `${vis} de ${filasR.length} registradas`;
+}
+if (formFR) formFR.addEventListener("submit", (e) => { e.preventDefault(); filtrarRutas(); });
+[fRTipo, fRInsp, fRZona, fRId].forEach((el) => el && el.addEventListener("input", filtrarRutas));
+if (fRLimpiar) fRLimpiar.addEventListener("click", () => { fRTipo.value = ""; fRInsp.value = ""; fRZona.value = ""; fRId.value = ""; filtrarRutas(); });
+</script>
+{% endblock %}

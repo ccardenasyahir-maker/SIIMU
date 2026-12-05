@@ -247,36 +247,64 @@ def panel():
 def mapa():
     volver = url_for("panel") if session["rol"] == "admin" else None
     lista_inspectores = datos.inspectores() if session["rol"] == "admin" else []
-    return render_template("mapa.html", volver=volver, departamentos=datos.DEPARTAMENTOS,
+    deptos_mapa = {
+        d["nombre"]: {"color": d["color"]}
+        for d in datos.listar_departamentos_bd()
+        if datos._normalizar_texto(d["nombre"]) not in ("administracion", "inspectores")
+    } or datos.DEPARTAMENTOS
+    return render_template("mapa.html", volver=volver, departamentos=deptos_mapa,
                            contacto=datos.CONTACTO_ALCALDIA, inspectores=lista_inspectores,
-                           estados=datos.ESTADOS)
+                           estados=datos.ESTADOS_ACTIVIDAD)
 
 
 # ---------------------------------------------------------------------------
-# API de incidencias (el mapa las pide por aqui)
+# API de actividades / pins del mapa (conectada a SQL Server)
 # ---------------------------------------------------------------------------
 @app.route("/api/incidencias")
 @rol_requerido("admin", "inspector", "empleado", "ciudadano")
 def api_incidencias():
     rol = session["rol"]
-    lista = datos.listar_incidencias(session["depto"] if rol == "empleado" else None)
+    lista = datos.listar_actividades_mapa_bd(session["depto"] if rol == "empleado" else None)
 
     resultado = []
     for i in lista:
         item = {
             "id": i["id"], "depto": i["depto"], "tipo": i["tipo"], "zona": i["zona"],
-            "fecha": datos.fcorta(i["fecha"]), "fecha_iso": i["fecha"], "estado": i["estado"], "detalles": i["detalles"],
+            "fecha": i["fecha_txt"], "fecha_iso": i["fecha"], "estado": i["estado"],
+            "detalles": i["detalles"], "referencia": i["referencia"],
             "lat": i["lat"], "lng": i["lng"],
-            "color": datos.DEPARTAMENTOS[i["depto"]]["color"],
-            "foto": url_for("static", filename="uploads/" + i["foto"]) if i["foto"] else None,
+            "color": i["color"],
+            "foto": None,
         }
-        if rol == "admin":
-            item["por_auditar"] = i["por_auditar"]
-        if rol != "ciudadano":  # el ciudadano ve solo lo que le interesa
+        if rol != "ciudadano":  # el ciudadano ve solo la información pública del pin
             item["prioridad"] = i["prioridad"]
             item["inspector"] = i["inspector"]
+            item["conteos"] = i["conteos"]
+        if rol == "admin":
+            item["por_auditar"] = i["por_auditar"]
         resultado.append(item)
     return jsonify(resultado)
+
+
+@app.route("/actividad/<aid>")
+@rol_requerido("admin", "inspector", "empleado")
+def actividad_detalle(aid):
+    act = datos.obtener_actividad_completa_bd(aid) or abort(404)
+    if session["rol"] == "empleado" and datos._normalizar_texto(act["depto"]) != datos._normalizar_texto(session.get("depto")):
+        abort(403)
+    return render_template("actividad_detalle.html", a=act, estados=datos.ESTADOS_ACTIVIDAD)
+
+
+@app.route("/actividad/<aid>/estado", methods=["POST"])
+@solo_admin
+def actividad_actualizar_estado(aid):
+    nuevo_estado = request.form.get("estado", "").strip()
+    ok, err = datos.actualizar_estado_actividad_bd(aid, nuevo_estado)
+    if ok:
+        flash(f"Estado de la actividad {aid} actualizado a '{nuevo_estado}' en todos sus reportes.", "ok")
+    else:
+        flash(err or "No se pudo actualizar el estado.", "error")
+    return redirect(url_for("actividad_detalle", aid=aid))
 
 
 # ===========================================================================
@@ -361,14 +389,128 @@ def historial():
     return render_template("historial.html", registros=reversed(datos.HISTORIAL))
 
 
-# --- Asignar rutas ---------------------------------------------------------
+# --- Asignar rutas (dbo.Asignar_rutas: Visitas por Denuncia y Protocolo) ---
 @app.route("/rutas")
 @solo_admin
 def rutas():
-    q = request.args.get("q", "").strip().lower()
-    lista = [u for u in datos.inspectores() if q in u["nombre"].lower() or q in str(u["id"]).lower()]
-    return render_template("rutas_inspectores.html", lista=lista, q=request.args.get("q", ""),
-                           pendiente=datos.tiene_ruta_pendiente)
+    emitidas = datos.listar_denuncias_emitidas_bd()
+    rutas_bd = datos.listar_rutas_asignadas_bd()
+    return render_template("rutas_hub.html", pendientes=len(emitidas), rutas=rutas_bd)
+
+
+@app.route("/rutas/visitas")
+@solo_admin
+def rutas_visitas():
+    return render_template(
+        "rutas_visitas.html",
+        denuncias=datos.listar_denuncias_emitidas_bd(),
+        departamentos=datos.listar_departamentos_bd(),
+        zonas=datos.listar_zonas_bd(),
+    )
+
+
+@app.route("/rutas/visitas/<did>/inspectores")
+@solo_admin
+def rutas_visita_inspectores(did):
+    denuncia = datos.obtener_denuncia_bd(did) or abort(404)
+    if denuncia["estado"] != "Emitida":
+        flash(f"La denuncia {did} ya no está en estado 'Emitida' (estado actual: {denuncia['estado']}).", "error")
+        return redirect(url_for("rutas_visitas"))
+    return render_template(
+        "rutas_elegir_inspector.html",
+        denuncia=denuncia,
+        inspectores=datos.inspectores(),
+    )
+
+
+@app.route("/rutas/visitas/<did>/asignar/<iid>", methods=["GET", "POST"])
+@solo_admin
+def rutas_visita_asignar(did, iid):
+    denuncia = datos.obtener_denuncia_bd(did) or abort(404)
+    if denuncia["estado"] != "Emitida":
+        flash(f"La denuncia {did} ya fue asignada o cambió de estado ({denuncia['estado']}).", "error")
+        return redirect(url_for("rutas_visitas"))
+    insp = datos.obtener_inspector(iid) or abort(404)
+
+    errores = []
+    ahora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+    valores = {"instrucciones": "", "fecha_programada": ahora}
+    if request.method == "POST":
+        valores = {
+            "instrucciones": request.form.get("instrucciones", "").strip(),
+            "fecha_programada": request.form.get("fecha_programada", "").strip(),
+        }
+        creada, errores = datos.asignar_visita_denuncia_bd(
+            did,
+            iid,
+            session["uid"],
+            valores["instrucciones"],
+            valores["fecha_programada"],
+        )
+        if creada:
+            flash(
+                f"Visita {creada['id']} asignada a {creada['inspector']}. "
+                f"La denuncia {creada['id_denuncia']} y la actividad {creada['id_actividad']} pasaron a estado 'Asignada'.",
+                "ok",
+            )
+            return redirect(url_for("rutas_visitas"))
+
+    return render_template(
+        "rutas_asignar_visita.html",
+        denuncia=denuncia,
+        insp=insp,
+        ahora_min=ahora,
+        valores=valores,
+        errores=errores,
+    )
+
+
+@app.route("/rutas/protocolo")
+@solo_admin
+def rutas_protocolo():
+    return render_template(
+        "rutas_elegir_inspector.html",
+        denuncia=None,
+        inspectores=datos.inspectores(),
+    )
+
+
+@app.route("/rutas/protocolo/asignar/<iid>", methods=["GET", "POST"])
+@solo_admin
+def rutas_protocolo_asignar(iid):
+    insp = datos.obtener_inspector(iid) or abort(404)
+    errores = []
+    ahora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+    valores = {"id_zona": "", "zona_nombre": "", "fecha_programada": ahora, "instrucciones": ""}
+    if request.method == "POST":
+        valores = {
+            "id_zona": request.form.get("id_zona", "").strip(),
+            "zona_nombre": request.form.get("zona_nombre", "").strip(),
+            "fecha_programada": request.form.get("fecha_programada", "").strip(),
+            "instrucciones": request.form.get("instrucciones", "").strip(),
+        }
+        creada, errores = datos.asignar_ruta_protocolo_bd(
+            iid,
+            session["uid"],
+            valores["id_zona"],
+            valores["fecha_programada"],
+            valores["instrucciones"],
+        )
+        if creada:
+            flash(
+                f"Ruta de protocolo {creada['id']} asignada a {creada['inspector']} en zona {creada['zona']}.",
+                "ok",
+            )
+            return redirect(url_for("rutas"))
+
+    return render_template(
+        "rutas_asignar_protocolo.html",
+        insp=insp,
+        zonas=datos.listar_zonas_bd(),
+        ahora_min=ahora,
+        valores=valores,
+        errores=errores,
+    )
 
 
 @app.route("/rutas/<iid>")
@@ -416,34 +558,76 @@ def ruta_editar(rid):
     return _ruta_form(datos.obtener_inspector(ruta["inspector_id"]), ruta)
 
 
-# --- Peticiones ciudadanas -------------------------------------------------
+# --- Peticiones ciudadanas (dbo.Denuncias + dbo.Actividad) -----------------
 @app.route("/peticiones")
-@app.route("/peticiones/<modo>")
 @solo_admin
-def peticiones(modo="sin-asignar"):
-    if modo not in ("sin-asignar", "registros"):
-        abort(404)
-    registros = modo == "registros"
-    return render_template("peticiones.html", lista=datos.listar_peticiones(asignadas=registros),
-                           registros=registros, inspector=datos.obtener_inspector)
+def peticiones():
+    return render_template("peticiones.html")
 
 
 @app.route("/peticiones/nueva", methods=["GET", "POST"])
 @solo_admin
 def peticion_nueva():
+    errores = []
+    ahora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+    valores = {
+        "fecha": ahora,
+        "id_categoria": "",
+        "categoria_nombre": "",
+        "id_zona": "",
+        "zona_nombre": "",
+        "id_departamento": "",
+        "nombre_denunciante": "",
+        "contacto": "",
+        "lat": "",
+        "lng": "",
+        "referencia": "",
+        "descripcion": "",
+    }
     if request.method == "POST":
         f = request.form
-        coords = _coordenadas(f)
-        telefono, zona, detalles = f.get("telefono", "").strip(), f.get("zona", "").strip(), f.get("detalles", "").strip()
-        if not (coords and telefono and zona and detalles and f.get("prioridad") in datos.PRIORIDADES):
-            flash("Complete teléfono, zona, prioridad y detalles, y toque el mapa para marcar el punto.", "error")
-        else:
-            datos.crear_peticion({"nombre": f.get("nombre", "").strip(), "telefono": telefono, "zona": zona,
-                                  "prioridad": f["prioridad"], "detalles": detalles,
-                                  "lat": coords[0], "lng": coords[1]})
-            flash("Ticket creado. Ya aparece en las visitas sin asignar.", "ok")
+        valores = {
+            "fecha": f.get("fecha", "").strip(),
+            "id_categoria": f.get("id_categoria", "").strip(),
+            "categoria_nombre": f.get("categoria_nombre", "").strip(),
+            "id_zona": f.get("id_zona", "").strip(),
+            "zona_nombre": f.get("zona_nombre", "").strip(),
+            "id_departamento": f.get("id_departamento", "").strip(),
+            "nombre_denunciante": f.get("nombre_denunciante", "").strip(),
+            "contacto": f.get("contacto", "").strip(),
+            "lat": f.get("lat", "").strip(),
+            "lng": f.get("lng", "").strip(),
+            "referencia": f.get("referencia", "").strip(),
+            "descripcion": f.get("descripcion", "").strip(),
+        }
+        creada, errores = datos.crear_denuncia_bd(
+            valores["fecha"],
+            valores["id_categoria"],
+            valores["id_zona"],
+            valores["id_departamento"],
+            valores["nombre_denunciante"],
+            valores["contacto"],
+            valores["lat"],
+            valores["lng"],
+            valores["referencia"],
+            valores["descripcion"],
+        )
+        if creada:
+            flash(
+                f"Denuncia {creada['id']} registrada (Actividad {creada['id_actividad']} · Estado: {creada['estado']}). Ya aparece en el mapa.",
+                "ok",
+            )
             return redirect(url_for("peticiones"))
-    return render_template("peticion_form.html", prioridades=datos.PRIORIDADES)
+
+    return render_template(
+        "peticion_form.html",
+        ahora_min=ahora,
+        categorias=datos.listar_categorias_bd(),
+        zonas=datos.listar_zonas_bd(),
+        departamentos=datos.listar_departamentos_bd(),
+        valores=valores,
+        errores=errores,
+    )
 
 
 @app.route("/peticiones/<pid>/asignar", methods=["GET", "POST"])
@@ -553,8 +737,8 @@ PROCESOS_ADMIN_GRUPOS = [
     },
     {
         "titulo": "Emergencias y recursos de campo",
-        "subtitulo": "3 módulos",
-        "clase_grid": "proc-grid-3",
+        "subtitulo": "4 módulos",
+        "clase_grid": "proc-grid-2",
         "acento": "dorado",
         "opciones": [
             {
@@ -562,14 +746,23 @@ PROCESOS_ADMIN_GRUPOS = [
                 "icono": "emergencias",
                 "etiqueta": "03 · Eventos",
                 "titulo": "Gestionar emergencias",
-                "descripcion": "Cree o edite eventos de emergencia y administre las unidades de maquinaria desplegadas en cada evento.",
-                "tabla": "Emergencias · Maquinarias_desplegadas",
+                "descripcion": "Cree o edite eventos de emergencia, sus fechas de inicio y cierre, y la zona vulnerable afectada.",
+                "tabla": "Emergencias",
+                "acciones": "Crear y editar",
+            },
+            {
+                "slug": "maquinarias-desplegadas",
+                "icono": "despliegue",
+                "etiqueta": "04 · Despliegue",
+                "titulo": "Maquinarias desplegadas",
+                "descripcion": "Asigne unidades de maquinaria para cubrir emergencias de tipo MAQUINARIA (límite menor a 10 unidades).",
+                "tabla": "Maquinarias_desplegadas",
                 "acciones": "Crear y editar",
             },
             {
                 "slug": "cuadrillas",
                 "icono": "cuadrillas",
-                "etiqueta": "04 · Equipos",
+                "etiqueta": "05 · Equipos",
                 "titulo": "Agregar cuadrillas",
                 "descripcion": "Registre y actualice las cuadrillas operativas disponibles para atender órdenes de trabajo.",
                 "tabla": "Cuadrillas",
@@ -578,7 +771,7 @@ PROCESOS_ADMIN_GRUPOS = [
             {
                 "slug": "maquinaria",
                 "icono": "maquinaria",
-                "etiqueta": "05 · Flota",
+                "etiqueta": "06 · Flota",
                 "titulo": "Agregar maquinaria",
                 "descripcion": "Agregue o edite los modelos de maquinaria municipal disponibles para despliegues y emergencias.",
                 "tabla": "Maquinarias",
@@ -595,7 +788,7 @@ PROCESOS_ADMIN_GRUPOS = [
             {
                 "slug": "ahorros",
                 "icono": "ahorros",
-                "etiqueta": "06 · Finanzas",
+                "etiqueta": "07 · Finanzas",
                 "titulo": "Adjuntar valor de gasto final",
                 "descripcion": "Registre movimientos para sumar o restar valores reales en el cálculo de ahorros por reprocesos.",
                 "tabla": "Ahorro_Reprocesos_Movimientos",
@@ -604,7 +797,7 @@ PROCESOS_ADMIN_GRUPOS = [
             {
                 "slug": "tiempos-respuesta",
                 "icono": "tiempos",
-                "etiqueta": "07 · Referencia",
+                "etiqueta": "08 · Referencia",
                 "titulo": "Ajustar tiempos de respuesta",
                 "descripcion": "Configure los tiempos históricos de respuesta por departamento usados para comparar el rendimiento.",
                 "tabla": "Respuesta_Viejo",
@@ -868,6 +1061,89 @@ def admin_emergencias_editar(eid):
         tipos=datos.TIPOS_EMERGENCIA,
         zonas=datos.listar_zonas_bd(),
         emergencias=datos.listar_emergencias_bd(),
+        valores=valores,
+        errores=errores,
+        editando=editando,
+    )
+
+
+@app.route("/admin/procesos/maquinarias-desplegadas", methods=["GET", "POST"])
+@solo_admin
+def admin_maquinarias_desplegadas():
+    errores = []
+    valores = {
+        "id_emergencia": "",
+        "emergencia_nombre": "",
+        "id_maquinaria": "",
+        "maquinaria_nombre": "",
+        "unidades_desplegadas": "",
+    }
+    if request.method == "POST":
+        valores = {
+            "id_emergencia": request.form.get("id_emergencia", "").strip(),
+            "emergencia_nombre": request.form.get("emergencia_nombre", "").strip(),
+            "id_maquinaria": request.form.get("id_maquinaria", "").strip(),
+            "maquinaria_nombre": request.form.get("maquinaria_nombre", "").strip(),
+            "unidades_desplegadas": request.form.get("unidades_desplegadas", "").strip(),
+        }
+        creado, errores = datos.crear_maquinaria_desplegada_bd(
+            valores["id_emergencia"],
+            valores["id_maquinaria"],
+            valores["unidades_desplegadas"],
+        )
+        if creado:
+            flash(
+                f"Despliegue registrado ({creado['id']}): {creado['unidades']} unidad(es) de {creado['maquinaria']} en {creado['emergencia']}.",
+                "ok",
+            )
+            return redirect(url_for("admin_maquinarias_desplegadas"))
+
+    return render_template(
+        "admin_maquinarias_desplegadas.html",
+        emergencias=datos.listar_emergencias_maquinaria_bd(),
+        maquinarias=datos.listar_maquinarias_bd(),
+        despliegues=datos.listar_maquinarias_desplegadas_bd(),
+        valores=valores,
+        errores=errores,
+        editando=None,
+    )
+
+
+@app.route("/admin/procesos/maquinarias-desplegadas/<mdid>/editar", methods=["GET", "POST"])
+@solo_admin
+def admin_maquinarias_desplegadas_editar(mdid):
+    editando = datos.obtener_maquinaria_desplegada_bd(mdid) or abort(404)
+    errores = []
+    valores = {
+        "id_emergencia": editando["id_emergencia"],
+        "emergencia_nombre": editando["emergencia"],
+        "id_maquinaria": editando["id_maquinaria"],
+        "maquinaria_nombre": editando["maquinaria"],
+        "unidades_desplegadas": str(editando["unidades"]),
+    }
+    if request.method == "POST":
+        valores = {
+            "id_emergencia": request.form.get("id_emergencia", "").strip(),
+            "emergencia_nombre": request.form.get("emergencia_nombre", "").strip(),
+            "id_maquinaria": request.form.get("id_maquinaria", "").strip(),
+            "maquinaria_nombre": request.form.get("maquinaria_nombre", "").strip(),
+            "unidades_desplegadas": request.form.get("unidades_desplegadas", "").strip(),
+        }
+        actualizado, errores = datos.actualizar_maquinaria_desplegada_bd(
+            mdid,
+            valores["id_emergencia"],
+            valores["id_maquinaria"],
+            valores["unidades_desplegadas"],
+        )
+        if actualizado:
+            flash(f"Despliegue {actualizado['id']} actualizado correctamente.", "ok")
+            return redirect(url_for("admin_maquinarias_desplegadas"))
+
+    return render_template(
+        "admin_maquinarias_desplegadas.html",
+        emergencias=datos.listar_emergencias_maquinaria_bd(),
+        maquinarias=datos.listar_maquinarias_bd(),
+        despliegues=datos.listar_maquinarias_desplegadas_bd(),
         valores=valores,
         errores=errores,
         editando=editando,

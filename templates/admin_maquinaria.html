@@ -62,17 +62,18 @@
             <span class="admin-pill" id="conteo-maq">{{ maquinarias|length }} de {{ maquinarias|length }} registradas</span>
         </div>
 
-        <div class="admin-filtros" aria-label="Filtros de maquinarias">
+        <form class="admin-filtros" id="form-f-maq" aria-label="Filtros de maquinarias" autocomplete="off">
             <label for="f-maq-modelo">
                 Modelo
-                <input id="f-maq-modelo" type="text" placeholder="Buscar por modelo..." autocomplete="off">
+                <input id="f-maq-modelo" type="text" placeholder="Todos" autocomplete="off">
             </label>
             <label for="f-maq-id">
-                ID Maquinaria
-                <input id="f-maq-id" type="text" placeholder="Ej. MQR-2026-000001" autocomplete="off">
+                ID
+                <input id="f-maq-id" type="text" placeholder="MQR-2026-..." autocomplete="off">
             </label>
-            <button type="button" class="btn btn-gris" id="f-maq-limpiar">Limpiar</button>
-        </div>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Aplicar filtros</button>
+            <button type="button" class="btn-filtro" id="f-maq-limpiar">Limpiar</button>
+        </form>
 
         <div class="tabla-limpia">
             <table>
@@ -128,6 +129,8 @@ function filtrarMaquinarias() {
     if (conteoMaq) conteoMaq.textContent = `${visibles} de ${filasMaq.length} registradas`;
 }
 
+const formFMaq = document.getElementById("form-f-maq");
+if (formFMaq) formFMaq.addEventListener("submit", (ev) => { ev.preventDefault(); filtrarMaquinarias(); });
 [fMaqModelo, fMaqId].forEach((el) => el && el.addEventListener("input", filtrarMaquinarias));
 if (fMaqLimpiar) {
     fMaqLimpiar.addEventListener("click", () => {

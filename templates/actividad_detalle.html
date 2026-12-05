@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block titulo %} - Actividad {{ a.id }}{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Expediente de actividad{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('mapa') }}">← Volver al mapa</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card" style="border-top-color: {{ a.color }}">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge" style="background: color-mix(in srgb, {{ a.color }} 15%, #fff); color: #161a1d;">
+                    <i style="width:9px;height:9px;border-radius:50%;background:{{ a.color }};display:inline-block"></i>
+                    {{ a.depto }}
+                </span>
+                <h2>Actividad {{ a.id }}</h2>
+                <p><strong>{{ a.categoria }}</strong> · Zona: {{ a.zona }} · Creada el {{ a.fecha_txt }} · Prioridad: {{ a.prioridad }}</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="admin-pill">Estado actual: <strong>{{ a.estado }}</strong></span>
+                {% if a.lat is not none and a.lng is not none %}
+                <span class="proc-tabla">{{ '%.6f'|format(a.lat) }}, {{ '%.6f'|format(a.lng) }}</span>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if sesion.rol == 'admin' %}
+        <form method="post" action="{{ url_for('actividad_actualizar_estado', aid=a.id) }}" class="admin-filtros" style="margin-bottom:0" autocomplete="off">
+            <label for="nuevo_estado">
+                Actualizar estado (se sincroniza en todos los reportes de esta actividad)
+                <select id="nuevo_estado" name="estado" required>
+                    {% for est in estados %}
+                    <option value="{{ est }}" {{ 'selected' if a.estado == est }}>{{ est }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <button type="submit" class="btn-filtro btn-filtro-prim">Actualizar estado</button>
+        </form>
+        {% endif %}
+    </div>
+
+    <!-- 1. Denuncias -->
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <h3>Denuncias</h3>
+            <span class="admin-pill">{{ a.denuncias|length }}</span>
+        </div>
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Fecha</th>
+                        <th>Categoría / Zona</th>
+                        <th>Denunciante / Contacto</th>
+                        <th>Referencia y Descripción</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for d in a.denuncias %}
+                    <tr>
+                        <td><span class="proc-tabla">{{ d.id }}</span></td>
+                        <td>{{ d.fecha_txt }}</td>
+                        <td><strong>{{ d.categoria }}</strong><br><small>{{ d.zona }}</small></td>
+                        <td>{{ d.denunciante }}<br><small>{{ d.contacto }}</small></td>
+                        <td>{% if d.referencia != '-' %}<small><b>Ref:</b> {{ d.referencia }}</small><br>{% endif %}{{ d.descripcion }}</td>
+                        <td><span class="admin-pill">{{ d.estado }}</span></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="6" class="vacio">No hay denuncias asociadas a esta actividad.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 2. Incidencias -->
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <h3>Incidencias</h3>
+            <span class="admin-pill">{{ a.incidencias|length }}</span>
+        </div>
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Fecha</th>
+                        <th>Inspector</th>
+                        <th>Categoría / Zona</th>
+                        <th>Descripción</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for i in a.incidencias %}
+                    <tr>
+                        <td><span class="proc-tabla">{{ i.id }}</span></td>
+                        <td>{{ i.fecha_txt }}</td>
+                        <td>{{ i.inspector }}</td>
+                        <td><strong>{{ i.categoria }}</strong><br><small>{{ i.zona }}</small></td>
+                        <td>{% if i.referencia != '-' %}<small><b>Ref:</b> {{ i.referencia }}</small><br>{% endif %}{{ i.descripcion }}</td>
+                        <td><span class="admin-pill">{{ i.estado }}</span></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="6" class="vacio">No hay incidencias registradas para esta actividad.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 3. Órdenes de trabajo -->
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <h3>Órdenes de trabajo</h3>
+            <span class="admin-pill">{{ a.ordenes|length }}</span>
+        </div>
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Fecha</th>
+                        <th>Encargado</th>
+                        <th>Cuadrilla</th>
+                        <th>Instrucciones / Descripción</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for o in a.ordenes %}
+                    <tr>
+                        <td><span class="proc-tabla">{{ o.id }}</span></td>
+                        <td>{{ o.fecha_txt }}</td>
+                        <td>{{ o.encargado }}</td>
+                        <td>{{ o.cuadrilla }}</td>
+                        <td><strong>{{ o.instrucciones }}</strong>{% if o.descripcion != '-' %}<br><small>{{ o.descripcion }}</small>{% endif %}</td>
+                        <td><span class="admin-pill">{{ o.estado }}</span></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="6" class="vacio">No hay órdenes de trabajo asociadas a esta actividad.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 4. Auditorías -->
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <h3>Auditorías</h3>
+            <span class="admin-pill">{{ a.auditorias|length }}</span>
+        </div>
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Fecha</th>
+                        <th>Inspector</th>
+                        <th>Observación</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for au in a.auditorias %}
+                    <tr>
+                        <td><span class="proc-tabla">{{ au.id }}</span></td>
+                        <td>{{ au.fecha_txt }}</td>
+                        <td>{{ au.inspector }}</td>
+                        <td>{{ au.observacion }}</td>
+                        <td><span class="admin-pill">{{ au.estado }}</span></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="5" class="vacio">No hay auditorías registradas para esta actividad.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+{% endblock %}
