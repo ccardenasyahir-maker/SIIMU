@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block titulo %} - Adjuntar valor de gasto final{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Procesos administrativos{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('admin_procesos') }}">← Volver</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">08 · Finanzas · Solo Administrador</span>
+                <h2>{{ 'Editar movimiento ' ~ editando.id if editando else 'Adjuntar valor de gasto final' }}</h2>
+                <p>Registre o actualice movimientos en <code>dbo.Ahorro_Reprocesos_Movimientos</code> para sumar o restar valores reales sobre la configuración base y reflejarlos en el Reporte #7.</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">Tabla: dbo.Ahorro_Reprocesos_Movimientos</span>
+                <a class="btn btn-gris" style="padding:7px 14px; font-size:.84rem" href="{{ url_for('reporte', numero=7) }}">Ver Reporte #7</a>
+            </div>
+        </div>
+
+        {% if configs %}
+        <div class="resumen" style="margin-bottom:18px; border-left:4px solid var(--naranja); background:#fff8f1;">
+            <strong>Configuración base (dbo.Ahorro_Reprocesos_Config · valores planos / estimado)</strong>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px; margin-top:10px; font-size:.86rem;">
+                {% for cfg in configs %}
+                <div>
+                    <b>{{ cfg.id }} (Año {{ cfg.anio }})</b><br>
+                    Gasto cuadrillas base: <b>L {{ '{:,.2f}'.format(cfg.gasto_cuadrillas_base) }}</b><br>
+                    Pérdida reprocesos base: <b>L {{ '{:,.2f}'.format(cfg.perdida_reproceso_base) }}</b><br>
+                    Reducción objetivo: <b>{{ '{:.2f}'.format(cfg.porcentaje_reduccion_obj) }} %</b> · Costo SIIMU: <b>L {{ '{:,.2f}'.format(cfg.costo_sistema_anual) }}</b>
+                </div>
+                {% endfor %}
+                <div>
+                    <b>Acumulado de movimientos ({{ movimientos|length }})</b><br>
+                    Ajuste gasto cuadrillas: <b>L {{ '{:+,.2f}'.format(total_delta_gasto) }}</b><br>
+                    Ajuste pérdida reprocesos: <b>L {{ '{:+,.2f}'.format(total_delta_perdida) }}</b><br>
+                    <small style="color:var(--gris)">Use valores positivos para sumar o negativos para restar.</small>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" autocomplete="off" data-form-type="other" novalidate>
+            <div class="dos-cols">
+                <label for="id_config">
+                    Configuración anual (Ahorro_Reprocesos_Config) *
+                    <select id="id_config" name="id_config" required>
+                        {% for cfg in configs %}
+                        <option value="{{ cfg.id }}" {{ 'selected' if valores.id_config == cfg.id }}>
+                            {{ cfg.id }} — Año {{ cfg.anio }} (Base: L {{ '{:,.0f}'.format(cfg.gasto_cuadrillas_base) }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label for="concepto">
+                    Concepto del movimiento *
+                    <input id="concepto" name="concepto" type="text" maxlength="150"
+                           placeholder="Ej. Ajuste salarios y combustibles, Reprocesos adicionales..."
+                           value="{{ valores.concepto }}" required
+                           autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                           data-bwignore="true" data-protonpass-ignore="true" data-form-type="other">
+                </label>
+            </div>
+
+            <div class="dos-cols">
+                <label for="gasto_cuadrillas_ahora">
+                    Ajuste gasto en cuadrillas (L) — positivo suma, negativo resta
+                    <input id="gasto_cuadrillas_ahora" name="gasto_cuadrillas_ahora" type="number" step="0.01"
+                           placeholder="0.00" value="{{ valores.gasto_cuadrillas_ahora }}"
+                           autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                           data-bwignore="true" data-protonpass-ignore="true" data-form-type="other">
+                </label>
+                <label for="perdida_reproceso_ahora">
+                    Ajuste pérdida por reprocesos (L) — positivo suma, negativo resta
+                    <input id="perdida_reproceso_ahora" name="perdida_reproceso_ahora" type="number" step="0.01"
+                           placeholder="0.00" value="{{ valores.perdida_reproceso_ahora }}"
+                           autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                           data-bwignore="true" data-protonpass-ignore="true" data-form-type="other">
+                </label>
+            </div>
+
+            <div class="acciones" style="margin-top:16px; margin-bottom:0">
+                <button class="btn" type="submit">
+                    {{ 'Guardar cambios del movimiento' if editando else '+ Registrar movimiento' }}
+                </button>
+                {% if editando %}
+                <a class="btn btn-gris" href="{{ url_for('admin_ahorros') }}">Cancelar edición</a>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+
+    <div class="admin-table-card">
+        <div class="admin-table-head">
+            <div>
+                <span class="admin-badge">Movimientos registrados</span>
+                <h3 style="margin-top:6px">Historial en dbo.Ahorro_Reprocesos_Movimientos</h3>
+            </div>
+            <span class="admin-pill">{{ movimientos|length }} movimiento(s)</span>
+        </div>
+
+        <div class="tabla-limpia">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Config / Año</th>
+                        <th>Concepto</th>
+                        <th style="text-align:right">Gasto cuadrillas (L)</th>
+                        <th style="text-align:right">Pérdida reprocesos (L)</th>
+                        <th>Fecha registro</th>
+                        <th style="width:165px">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for m in movimientos %}
+                    <tr>
+                        <td><span class="proc-tabla">{{ m.id }}</span></td>
+                        <td><span class="proc-tabla">{{ m.id_config }}</span> <small>({{ m.anio }})</small></td>
+                        <td><strong>{{ m.concepto }}</strong></td>
+                        <td style="text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;">
+                            {{ 'L {:+,.2f}'.format(m.gasto_cuadrillas_ahora) }}
+                        </td>
+                        <td style="text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;">
+                            {{ 'L {:+,.2f}'.format(m.perdida_reproceso_ahora) }}
+                        </td>
+                        <td style="white-space:nowrap">{{ m.fecha_txt }}</td>
+                        <td>
+                            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                                <a class="btn btn-gris" style="padding:6px 12px; font-size:.8rem"
+                                   href="{{ url_for('admin_ahorros_editar', mid=m.id) }}">Editar</a>
+                                <form method="post" action="{{ url_for('admin_ahorros_eliminar', mid=m.id) }}"
+                                      style="margin:0" onsubmit="return confirm('¿Eliminar el movimiento {{ m.id }}?');">
+                                    <button type="submit" class="btn-filtro" style="padding:6px 10px; font-size:.8rem; color:#b0003a; border-color:#f2b8cb;">Eliminar</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="7" class="vacio">Aún no hay movimientos registrados en dbo.Ahorro_Reprocesos_Movimientos.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,397 @@
+{% extends "base.html" %}
+{% block titulo %} - Registro de Peticiones y Denuncias Ciudadanas{% endblock %}
+{% block clase %}pagina-reporte{% endblock %}
+{% block subtitulo_nav %}Reportes{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('dashboards') }}">← Volver</a>{% endblock %}
+{% block head %}
+<style>
+.rep-scope { --or:#F88331; --cr:#E8004B; --vd:#8ECB53; --am:#FFC200; --tx:#2b1d14; --mu:#7a6a5e; --bd:#e6ddd5; --bg:#fff; --ac:#fff3e8; }
+.rep-scope h1 { margin:0 0 14px; font-size:25px; border-left:6px solid var(--or); padding-left:12px; color:var(--tx); }
+.rep-scope .filtros { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:16px; }
+.rep-scope .filtros label { font-size:10px; font-weight:700; color:var(--mu); text-transform:uppercase; display:flex; flex-direction:column; gap:3px; margin:0; }
+.rep-scope .filtros input, .rep-scope .filtros select { font:inherit; font-size:13px; padding:8px 10px; border:1px solid var(--bd); border-radius:8px; background:#fff; color:var(--tx); margin:0; width:auto; }
+.rep-scope button { font:inherit; font-weight:700; border-radius:8px; padding:9px 16px; cursor:pointer; border:1px solid var(--bd); background:#fff; color:var(--tx); }
+.rep-scope button.p { background:var(--or); border-color:var(--or); color:#fff; }
+.rep-scope .grid { display:grid; grid-template-columns:1.6fr 1fr; gap:16px; align-items:start; }
+.rep-scope .card { border:1px solid var(--bd); border-radius:12px; background:#fff; overflow:hidden; }
+.rep-scope .izq { overflow-x:auto; }
+.rep-scope table { width:100%; border-collapse:collapse; }
+.rep-scope th { background:var(--ac); text-align:left; font-size:10.5px; text-transform:uppercase; color:#6b4a2e; padding:10px 8px; border-bottom:2px solid var(--or); }
+.rep-scope td { padding:10px 8px; border-bottom:1px solid #f1e9e2; font-size:13px; }
+.rep-scope tbody tr { cursor:pointer; }
+.rep-scope tbody tr:hover { background:#fffaf5; }
+.rep-scope tbody tr.sel { background:var(--ac); }
+.rep-scope td.cod { font-weight:700; white-space:nowrap; }
+.rep-scope td.fh { white-space:nowrap; }
+.rep-scope tr.sel td.cod { color:var(--cr); }
+.rep-scope .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
+.rep-scope .est { border-radius:14px; padding:3px 10px; font-size:11.5px; font-weight:700; white-space:nowrap; display:inline-block; }
+.rep-scope .e-pen { background:#fde4ec; color:#b0003a; }
+.rep-scope .e-pro { background:#fdebd9; color:#a8530f; }
+.rep-scope .e-fin { background:#e8f4d9; color:#3d6b0c; }
+.rep-scope .det { border-top:4px solid var(--cr); padding:16px 18px; }
+.rep-scope .det h3 { margin:0 0 10px; font-size:12px; letter-spacing:.5px; text-transform:uppercase; }
+.rep-scope .det h3:before { content:""; display:inline-block; width:8px; height:8px; background:var(--or); margin-right:8px; }
+.rep-scope .det-top { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.rep-scope .det .cd { font-size:21px; font-weight:700; color:var(--cr); }
+.rep-scope .det-link { font-size:12px; font-weight:700; color:#a8530f; text-decoration:none; background:var(--ac); border:1px solid #f6cfae; border-radius:999px; padding:4px 10px; }
+.rep-scope .det-link:hover { background:#ffe4cc; }
+.rep-scope .det-acciones { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.rep-scope .det-btn-asignar { display:inline-block; font-size:12.5px; font-weight:700; color:#fff; text-decoration:none; background:var(--or); border:1px solid var(--or); border-radius:999px; padding:5px 13px; }
+.rep-scope .det-btn-asignar:hover { background:#e36f1e; border-color:#e36f1e; }
+.rep-scope .fila { display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; margin:12px 0; }
+.rep-scope .k { font-size:10px; font-weight:700; color:var(--mu); text-transform:uppercase; }
+.rep-scope .v { font-weight:600; margin-top:2px; }
+.rep-scope .desc { margin:4px 0 10px; line-height:1.45; }
+.rep-scope .ln { margin:4px 0; font-size:12.5px; }
+.rep-scope .vacio { padding:40px; text-align:center; color:var(--mu); }
+@media (max-width: 960px) { .rep-scope .grid { grid-template-columns:1fr; } }
+@media print {
+    .rep-scope .filtros, .rep-scope .izq, #btn-imp, .rep-scope .det-link, .rep-scope .det-btn-asignar { display:none !important; }
+    .rep-scope .grid { display:block; }
+    .rep-scope .det { border:0; border-top:4px solid var(--cr); padding:10px 0; }
+    .rep-scope .card { border:0; }
+    .rep-scope .pag { max-width:none !important; width:100%; min-height:0; }
+    .rep-scope .rep-main { padding:12px 0 !important; }
+    .rep-scope .rep-footer { padding:10px 0 !important; }
+}
+@page { size:A4; margin:12mm 12mm 18mm; }
+</style>
+{% endblock %}
+{% block contenido %}
+<div class="rep-scope">
+    <div class="pag">
+        <div class="rep-header-wrap">
+            <div class="rep-header-inner">
+                <div class="rep-screen-izq">Municipalidad de El Progreso, Yoro · Reporte oficial</div>
+                <div class="rep-print-ent">
+                    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="Alcaldía Municipal de El Progreso">
+                    <div>
+                        <b>MUNICIPALIDAD DE EL PROGRESO, YORO</b>
+                        <small>Alcaldía Municipal · Honduras, C.A.</small>
+                    </div>
+                </div>
+                <div class="rep-sello">
+                    <div class="rep-print-lg"><span class="marca-sii">SII</span><span class="marca-mu">MU</span></div>
+                    <div class="rep-meta-der">
+                        <div><b>Período:</b> <span id="per">—</span></div>
+                        <div><b>Generado:</b> <span id="gen"></span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="rep-print-barra"></div>
+        </div>
+
+        <div class="rep-main">
+            <h1>Registro de Peticiones y Denuncias Ciudadanas</h1>
+            {% if rep_descripcion %}<p class="rep-desc">{{ rep_descripcion }}</p>{% endif %}
+
+            <form class="filtros" id="filtros" onsubmit="aplicar(event)" autocomplete="off">
+                <label>Desde<input type="date" id="f-desde"></label>
+                <label>Hasta<input type="date" id="f-hasta"></label>
+                <label>Categoría
+                    <select id="f-cat">
+                        <option value="">Todas</option>
+                        {% for c in categorias_filtro %}
+                        <option value="{{ c.nombre }}">{{ c.nombre }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>Departamento
+                    <select id="f-dep">
+                        <option value="">Todos</option>
+                        {% for d in departamentos_filtro %}
+                        <option value="{{ d.nombre }}">{{ d.nombre }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>Estado
+                    <select id="f-est">
+                        <option value="">Todos</option>
+                        {% for est in estados_filtro %}
+                        <option value="{{ est }}">{{ est }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>Buscar<input type="search" id="f-q" placeholder="Código o ciudadano…" autocomplete="off"></label>
+                <button class="p" type="submit">Aplicar filtros</button>
+                <button type="button" onclick="limpiar()">Limpiar</button>
+            </form>
+
+            <div class="grid">
+                <div class="card izq">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Código</th>
+                                <th>Recibida</th>
+                                <th>Ciudadano</th>
+                                <th>Categoría</th>
+                                <th>Departamento</th>
+                                <th>Estado</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody"></tbody>
+                    </table>
+                    <div class="paginacion" id="paginacion">
+                        <div class="pag-info" id="pag-info">Mostrando 0 de 0 denuncias</div>
+                        <div class="pag-ctrl" id="pag-ctrl"></div>
+                    </div>
+                </div>
+                <div class="card det" id="detalle"></div>
+            </div>
+        </div>
+
+        <div class="rep-footer">
+            <span>Responsable: <b>Departamento de Atención al Ciudadano</b></span>
+            <span><button id="btn-imp" class="p" type="button" onclick="window.print()">Exportar / Imprimir</button></span>
+        </div>
+    </div>
+</div>
+
+<script>
+const DATOS = {{ denuncias_datos|tojson }};
+const $ = (id) => document.getElementById(id);
+const POR_PAGINA = 10;
+
+function esc(txt) {
+    const d = document.createElement("div");
+    d.textContent = txt ?? "";
+    return d.innerHTML;
+}
+
+function norm(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+function fh(s) {
+    if (!s) return "--";
+    const dt = new Date(s);
+    if (Number.isNaN(dt.getTime())) return s;
+    return dt.toLocaleString("es-HN", {
+        day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit", hour12: false,
+    });
+}
+
+function dmy(s) { return s ? s.split("-").reverse().join("/") : ""; }
+
+function claseEstado(e) {
+    const k = norm(e);
+    if (k === "terminado" || k === "resuelta" || k === "finalizado") return "e-fin";
+    if (k === "emitida" || k === "pendiente") return "e-pen";
+    return "e-pro";
+}
+
+function transcurrido(fechaIni, fechaFin) {
+    if (!fechaIni) return "--";
+    const ini = new Date(fechaIni);
+    const fin = fechaFin ? new Date(fechaFin) : new Date();
+    if (Number.isNaN(ini.getTime()) || Number.isNaN(fin.getTime())) return "--";
+    const mins = Math.max(0, Math.round((fin - ini) / 60000));
+    const dias = Math.floor(mins / 1440);
+    const hrs = Math.floor((mins % 1440) / 60);
+    return dias ? `${dias} d ${hrs} h` : `${hrs} h ${mins % 60} min`;
+}
+
+let lista = [...DATOS];
+let sel = null;
+let PAGINA = 1;
+
+const catOpts = new Set(Array.from($("f-cat").options).map((o) => o.value));
+DATOS.forEach((d) => {
+    if (d.categoria && d.categoria !== "--" && !catOpts.has(d.categoria)) {
+        catOpts.add(d.categoria);
+        $("f-cat").insertAdjacentHTML("beforeend", `<option value="${esc(d.categoria)}">${esc(d.categoria)}</option>`);
+    }
+});
+const depOpts = new Set(Array.from($("f-dep").options).map((o) => o.value));
+DATOS.forEach((d) => {
+    if (d.departamento && d.departamento !== "--" && !depOpts.has(d.departamento)) {
+        depOpts.add(d.departamento);
+        $("f-dep").insertAdjacentHTML("beforeend", `<option value="${esc(d.departamento)}">${esc(d.departamento)}</option>`);
+    }
+});
+const estOpts = new Set(Array.from($("f-est").options).map((o) => o.value));
+DATOS.forEach((d) => {
+    if (d.estado && d.estado !== "--" && !estOpts.has(d.estado)) {
+        estOpts.add(d.estado);
+        $("f-est").insertAdjacentHTML("beforeend", `<option value="${esc(d.estado)}">${esc(d.estado)}</option>`);
+    }
+});
+
+$("gen").textContent = fh(new Date());
+
+function irAPagina(p) {
+    const totalPaginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
+    PAGINA = Math.min(Math.max(1, p), totalPaginas);
+    pintarTabla();
+}
+
+function construirBotonesPaginacion(totalPaginas) {
+    const ctrl = $("pag-ctrl");
+    if (!lista.length) {
+        ctrl.innerHTML = "";
+        return;
+    }
+    const paginas = [];
+    if (totalPaginas <= 7) {
+        for (let i = 1; i <= totalPaginas; i++) paginas.push(i);
+    } else {
+        paginas.push(1);
+        if (PAGINA > 3) paginas.push("...");
+        const ini = Math.max(2, PAGINA - 1);
+        const fin = Math.min(totalPaginas - 1, PAGINA + 1);
+        for (let i = ini; i <= fin; i++) paginas.push(i);
+        if (PAGINA < totalPaginas - 2) paginas.push("...");
+        paginas.push(totalPaginas);
+    }
+    ctrl.innerHTML = `
+        <button type="button" class="pag-btn" ${PAGINA === 1 ? "disabled" : ""} onclick="irAPagina(${PAGINA - 1})">← Anterior</button>
+        ${paginas.map((p) => p === "..."
+            ? '<span class="pag-sep">…</span>'
+            : `<button type="button" class="pag-btn ${p === PAGINA ? "act" : ""}" onclick="irAPagina(${p})">${p}</button>`
+        ).join("")}
+        <button type="button" class="pag-btn" ${PAGINA === totalPaginas ? "disabled" : ""} onclick="irAPagina(${PAGINA + 1})">Siguiente →</button>
+    `;
+}
+
+function pintarTabla() {
+    const total = lista.length;
+    const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+    if (PAGINA > totalPaginas) PAGINA = totalPaginas;
+    const inicio = (PAGINA - 1) * POR_PAGINA;
+    const fin = Math.min(inicio + POR_PAGINA, total);
+    const tramo = lista.slice(inicio, fin);
+
+    if (!tramo.length) {
+        $("tbody").innerHTML = '<tr><td colspan="6" class="vacio">No hay denuncias registradas con los filtros seleccionados.</td></tr>';
+    } else {
+        $("tbody").innerHTML = tramo.map((d) => `
+            <tr data-id="${esc(d.id)}" class="${sel && sel.id === d.id ? "sel" : ""}" onclick="elegir('${esc(d.id)}')">
+                <td class="cod">${esc(d.id)}</td>
+                <td class="fh">${esc(d.fecha_txt)}</td>
+                <td>${esc(d.ciudadano || "Anónimo")}</td>
+                <td>${esc(d.categoria)}</td>
+                <td><span class="dot" style="background:${esc(d.color)}"></span>${esc(d.departamento)}</td>
+                <td><span class="est ${claseEstado(d.estado)}">${esc(d.estado)}</span></td>
+            </tr>`).join("");
+    }
+    $("pag-info").innerHTML = total
+        ? `Mostrando <b>${inicio + 1}–${fin}</b> de <b>${total}</b> denuncias · Página <b>${PAGINA}</b> de <b>${totalPaginas}</b>`
+        : "Mostrando 0 de 0 denuncias";
+    construirBotonesPaginacion(totalPaginas);
+}
+
+function pintarDetalle() {
+    if (!sel) {
+        $("detalle").innerHTML = '<div class="vacio">No hay denuncias registradas con esos filtros.</div>';
+        return;
+    }
+    const d = sel;
+    const coords = (d.lat !== null && d.lng !== null)
+        ? `${Number(d.lat).toFixed(6)}° N, ${Math.abs(Number(d.lng)).toFixed(6)}° O`
+        : "--";
+    const ubTxt = (d.referencia && d.referencia !== "--")
+        ? `${d.zona} · ${d.referencia}`
+        : `${d.zona} · --`;
+    const actLink = (d.id_actividad && d.id_actividad !== "--")
+        ? `<a class="det-link" href="/actividad/${encodeURIComponent(d.id_actividad)}">Ver expediente ${esc(d.id_actividad)}</a>`
+        : "";
+    const sinAsignar = norm(d.estado) === "emitida"
+        && (!d.fecha_asignacion_txt || d.fecha_asignacion_txt === "--");
+    const asignarBtn = sinAsignar
+        ? `<a class="det-btn-asignar" href="/rutas/visitas/${encodeURIComponent(d.id)}/inspectores">Asignar denuncia</a>`
+        : "";
+
+    const hitos = [`<div class="ln">• ${esc(d.fecha_txt)} · Denuncia recibida</div>`];
+    if (d.fecha_asignacion_txt && d.fecha_asignacion_txt !== "--") {
+        const insp = d.inspector && d.inspector !== "--" ? ` (${d.inspector})` : "";
+        hitos.push(`<div class="ln">• ${esc(d.fecha_asignacion_txt)} · Visita asignada${esc(insp)}</div>`);
+    }
+    if (d.fecha_inspeccion_txt && d.fecha_inspeccion_txt !== "--") {
+        hitos.push(`<div class="ln">• ${esc(d.fecha_inspeccion_txt)} · Inspección registrada en campo</div>`);
+    }
+    if (d.fecha_cierre_txt && d.fecha_cierre_txt !== "--") {
+        hitos.push(`<div class="ln">• ${esc(d.fecha_cierre_txt)} · Actividad terminada y auditada</div>`);
+    }
+
+    $("detalle").innerHTML = `
+        <h3>Detalle de la denuncia seleccionada</h3>
+        <div class="det-top">
+            <div class="cd">${esc(d.id)}</div>
+            <div class="det-acciones">${asignarBtn}${actLink}</div>
+        </div>
+        <div style="margin:6px 0">
+            <span class="est ${claseEstado(d.estado)}">${esc(d.estado)}</span>
+            <span class="est" style="background:#f4eee8"><span class="dot" style="background:${esc(d.color)}"></span>${esc(d.departamento)}</span>
+        </div>
+        <div class="fila">
+            <div><div class="k">Recibida</div><div class="v">${esc(d.fecha_txt)}</div></div>
+            <div><div class="k">Asignada</div><div class="v">${esc(d.fecha_asignacion_txt || "--")}</div></div>
+            <div><div class="k">Ciudadano</div><div class="v">${esc(d.ciudadano || "Anónimo")}</div></div>
+            <div><div class="k">Contacto</div><div class="v">${esc(d.contacto || "--")}</div></div>
+            <div><div class="k">Categoría</div><div class="v">${esc(d.categoria)}</div></div>
+            <div><div class="k">Tiempo transcurrido</div><div class="v">${esc(transcurrido(d.fecha, d.fecha_cierre))}</div></div>
+        </div>
+        <div class="k">Descripción</div>
+        <p class="desc">${esc(d.descripcion || "--")}</p>
+        <div class="k">Ubicación</div>
+        <div class="v">${esc(ubTxt)} · ${esc(coords)}</div>
+        <div class="k" style="margin-top:10px">Actualizaciones</div>
+        ${hitos.join("")}`;
+}
+
+function elegir(id) {
+    sel = lista.find((d) => d.id === id) || null;
+    pintarTabla();
+    pintarDetalle();
+}
+
+function actualizarPeriodo(desde, hasta) {
+    if (desde || hasta) {
+        $("per").textContent = (desde && hasta)
+            ? `${dmy(desde)} – ${dmy(hasta)}`
+            : (desde ? `Desde ${dmy(desde)}` : `Hasta ${dmy(hasta)}`);
+    } else if (DATOS.length) {
+        const fechas = DATOS.map((d) => (d.fecha || "").slice(0, 10)).filter(Boolean).sort();
+        $("per").textContent = fechas.length ? `${dmy(fechas[0])} – ${dmy(fechas[fechas.length - 1])}` : "Todos";
+    } else {
+        $("per").textContent = "Sin registros";
+    }
+}
+
+function aplicar(e) {
+    if (e) e.preventDefault();
+    PAGINA = 1;
+    const cat = norm($("f-cat").value);
+    const dep = norm($("f-dep").value);
+    const est = norm($("f-est").value);
+    const q = norm($("f-q").value);
+    const desde = $("f-desde").value;
+    const hasta = $("f-hasta").value;
+
+    lista = DATOS.filter((d) => {
+        const f = (d.fecha || "").slice(0, 10);
+        return (!cat || norm(d.categoria) === cat)
+            && (!dep || norm(d.departamento) === dep)
+            && (!est || norm(d.estado) === est)
+            && (!desde || (f && f >= desde))
+            && (!hasta || (f && f <= hasta))
+            && (!q || norm(d.id).includes(q) || norm(d.ciudadano || "anónimo").includes(q) || norm(d.zona).includes(q));
+    }).sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
+
+    sel = lista[0] || null;
+    actualizarPeriodo(desde, hasta);
+    pintarTabla();
+    pintarDetalle();
+}
+
+function limpiar() {
+    $("filtros").reset();
+    aplicar();
+}
+
+aplicar();
+</script>
+{% endblock %}

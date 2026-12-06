@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block titulo %} - Editar denuncia {{ d.id }}{% endblock %}
+{% block clase %}pagina-admin{% endblock %}
+{% block subtitulo_nav %}Editar denuncia ciudadana{% endblock %}
+{% block head %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('actividad_detalle', aid=d.id_actividad) }}">← Volver al expediente</a>{% endblock %}
+{% block contenido %}
+<section class="admin-wrap">
+    <div class="admin-form-card">
+        <div class="admin-form-head">
+            <div>
+                <span class="admin-badge">Inspector · Edición de denuncia</span>
+                <h2>Editar denuncia {{ d.id }}</h2>
+                <p>Actualice los datos de la denuncia en <code>dbo.Denuncias</code>. La fecha de creación y el estado se mantienen sin cambios.</p>
+            </div>
+            <div class="admin-id-badges">
+                <span class="proc-tabla">{{ d.id }}</span>
+                <span class="proc-tabla">Actividad: {{ d.id_actividad }}</span>
+                <span class="admin-pill">Estado: {{ d.estado }}</span>
+            </div>
+        </div>
+
+        {% if errores %}
+        <div class="lista-errores" role="alert">
+            <strong>Corrija los siguientes campos antes de guardar:</strong>
+            <ul>
+                {% for e in errores %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <form method="post" autocomplete="off" data-form-type="other" novalidate>
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">1. Clasificación y ubicación general</h3>
+                <div class="form-grid-2">
+                    <label for="fecha_vista">
+                        Fecha de creación (solo lectura)
+                        <input id="fecha_vista" type="text" value="{{ d.fecha_txt }}" readonly disabled
+                               style="background:#f8fafc; font-weight:600; color:#1e293b; cursor:not-allowed;">
+                    </label>
+
+                    <label for="buscar-zona">
+                        Zona *
+                        <div class="combo-wrap">
+                            <input id="buscar-zona" name="zona_nombre" type="text"
+                                   value="{{ valores.zona_nombre }}" placeholder="Escriba el nombre de la zona..."
+                                   autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                                   data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                            <input id="id_zona" name="id_zona" type="hidden" value="{{ valores.id_zona }}">
+                            <div class="combo-lista" id="lista-zonas" hidden></div>
+                        </div>
+                        <span class="combo-id-sel {{ 'ok' if valores.id_zona else '' }}" id="badge-id-zona">
+                            ID zona: <code>{{ valores.id_zona or 'Sin seleccionar' }}</code>
+                        </span>
+                    </label>
+
+                    <label for="buscar-categoria">
+                        Categoría *
+                        <div class="combo-wrap">
+                            <input id="buscar-categoria" name="categoria_nombre" type="text"
+                                   value="{{ valores.categoria_nombre }}" placeholder="Escriba el nombre de la categoría..."
+                                   autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                                   data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
+                            <input id="id_categoria" name="id_categoria" type="hidden" value="{{ valores.id_categoria }}">
+                            <div class="combo-lista" id="lista-categorias" hidden></div>
+                        </div>
+                        <span class="combo-id-sel {{ 'ok' if valores.id_categoria else '' }}" id="badge-id-categoria">
+                            ID categoría: <code>{{ valores.id_categoria or 'Sin seleccionar' }}</code>
+                        </span>
+                    </label>
+
+                    <label for="depto_vista">
+                        Departamento (automático por categoría)
+                        <input id="depto_vista" type="text" value="{{ valores.depto_nombre }}" readonly disabled
+                               style="background:#f8fafc; font-weight:600; color:#1e293b; cursor:not-allowed;">
+                        <span class="campo-ayuda">Se actualiza automáticamente al seleccionar la categoría.</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">2. Datos del denunciante (opcionales)</h3>
+                <div class="form-grid-2">
+                    <label for="nombre_denunciante">
+                        Nombre del denunciante (opcional)
+                        <input id="nombre_denunciante" name="nombre_denunciante" type="text" maxlength="150"
+                               value="{{ valores.nombre_denunciante }}" placeholder="Puede quedar vacío"
+                               autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                               data-bwignore="true" data-protonpass-ignore="true" data-form-type="other">
+                    </label>
+
+                    <label for="contacto">
+                        Contacto (opcional)
+                        <input id="contacto" name="contacto" type="text" maxlength="150"
+                               value="{{ valores.contacto }}" placeholder="Teléfono o medio de contacto"
+                               autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                               data-bwignore="true" data-protonpass-ignore="true" data-form-type="other">
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">3. Ubicación exacta en el mapa</h3>
+                <label style="margin-top:0">
+                    Mapa de El Progreso, Yoro <small style="font-weight:400; color:var(--gris)">(toque el mapa para ajustar el pin)</small>
+                </label>
+                <div id="mini" class="mini-mapa"></div>
+                <div class="form-grid-2" style="margin-top:12px">
+                    <label for="lat">
+                        Latitud *
+                        <input id="lat" name="lat" type="text" value="{{ valores.lat }}" required autocomplete="off">
+                    </label>
+                    <label for="lng">
+                        Longitud *
+                        <input id="lng" name="lng" type="text" value="{{ valores.lng }}" required autocomplete="off">
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-seccion">
+                <h3 class="form-seccion-titulo">4. Referencia y descripción</h3>
+                <div class="form-grid-2">
+                    <label class="campo-full" for="referencia">
+                        Referencia (opcional)
+                        <textarea id="referencia" name="referencia" rows="2" maxlength="255"
+                                  style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;">{{ valores.referencia }}</textarea>
+                    </label>
+                    <label class="campo-full" for="descripcion">
+                        Descripción de la denuncia *
+                        <textarea id="descripcion" name="descripcion" rows="4" required
+                                  style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;">{{ valores.descripcion }}</textarea>
+                    </label>
+                </div>
+            </div>
+
+            <div class="acciones" style="margin-top:22px; margin-bottom:0">
+                <button class="btn" type="submit">Guardar cambios de la denuncia</button>
+                <a class="btn btn-gris" href="{{ url_for('actividad_detalle', aid=d.id_actividad) }}">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const CATEGORIAS_BD = {{ categorias|tojson }};
+const ZONAS_BD = {{ zonas|tojson }};
+
+function normTxt(t) {
+    return (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+function enlazarCombo(inp, hid, listaEl, badgeEl, prefijo, datos, campoTexto, campoMeta, onPick) {
+    function pintar(q) {
+        const qn = normTxt(q);
+        const matches = datos.filter((x) => !qn || normTxt(x[campoTexto]).includes(qn) || normTxt(x.id).includes(qn));
+        listaEl.innerHTML = "";
+        if (!matches.length) {
+            listaEl.innerHTML = '<div class="combo-vacio">Sin coincidencias</div>';
+        } else {
+            matches.slice(0, 12).forEach((item) => {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "combo-opcion";
+                btn.innerHTML = `<strong>${item[campoTexto]}</strong><small>${item.id}${campoMeta && item[campoMeta] ? " · " + item[campoMeta] : ""}</small>`;
+                btn.addEventListener("mousedown", (ev) => {
+                    ev.preventDefault();
+                    inp.value = item[campoTexto];
+                    hid.value = item.id;
+                    badgeEl.innerHTML = `${prefijo}: <code>${item.id}</code>`;
+                    badgeEl.classList.add("ok");
+                    listaEl.hidden = true;
+                    if (onPick) onPick(item);
+                });
+                listaEl.appendChild(btn);
+            });
+        }
+        listaEl.hidden = false;
+    }
+    inp.addEventListener("focus", () => pintar(inp.value));
+    inp.addEventListener("input", () => {
+        const exacto = datos.find((x) => normTxt(x[campoTexto]) === normTxt(inp.value));
+        if (exacto) {
+            hid.value = exacto.id;
+            badgeEl.innerHTML = `${prefijo}: <code>${exacto.id}</code>`;
+            badgeEl.classList.add("ok");
+            if (onPick) onPick(exacto);
+        } else {
+            hid.value = "";
+            badgeEl.innerHTML = `${prefijo}: <code>Sin seleccionar</code>`;
+            badgeEl.classList.remove("ok");
+        }
+        pintar(inp.value);
+    });
+    inp.addEventListener("blur", () => setTimeout(() => { listaEl.hidden = true; }, 120));
+}
+
+const deptoVista = document.getElementById("depto_vista");
+enlazarCombo(
+    document.getElementById("buscar-categoria"),
+    document.getElementById("id_categoria"),
+    document.getElementById("lista-categorias"),
+    document.getElementById("badge-id-categoria"),
+    "ID categoría",
+    CATEGORIAS_BD,
+    "nombre",
+    "depto",
+    (cat) => { if (deptoVista) deptoVista.value = cat.depto || ""; }
+);
+enlazarCombo(
+    document.getElementById("buscar-zona"),
+    document.getElementById("id_zona"),
+    document.getElementById("lista-zonas"),
+    document.getElementById("badge-id-zona"),
+    "ID zona",
+    ZONAS_BD,
+    "nombre",
+    null,
+    null
+);
+
+const inpLat = document.getElementById("lat");
+const inpLng = document.getElementById("lng");
+const initLat = parseFloat(inpLat.value) || 15.4019;
+const initLng = parseFloat(inpLng.value) || -87.7958;
+const mini = L.map("mini").setView([initLat, initLng], 15);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(mini);
+let pin = L.marker([initLat, initLng]).addTo(mini);
+mini.on("click", (e) => {
+    pin.setLatLng(e.latlng);
+    inpLat.value = e.latlng.lat.toFixed(6);
+    inpLng.value = e.latlng.lng.toFixed(6);
+});
+</script>
+{% endblock %}

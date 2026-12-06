@@ -41,15 +41,12 @@
                         </select>
                     </label>
 
-                    <label for="id_departamento">
-                        Departamento
-                        <select id="id_departamento" name="id_departamento" required>
-                            <option value="">Seleccione un departamento</option>
-                            {% for d in departamentos %}
-                            <option value="{{ d.id }}" data-nombre="{{ d.nombre }}" {{ 'selected' if valores.id_departamento == d.id }}>{{ d.nombre }}</option>
-                            {% endfor %}
-                        </select>
-                        <span class="campo-ayuda">Se muestra el nombre y se guarda automáticamente su ID en la base de datos.</span>
+                    <label for="departamento_vista">
+                        Departamento (automático según rol)
+                        <input id="departamento_vista" type="text" value="" placeholder="Seleccione primero un rol"
+                               readonly disabled style="background:#f8fafc; font-weight:600; color:#1e293b; cursor:not-allowed;">
+                        <input id="id_departamento" name="id_departamento" type="hidden" value="{{ valores.id_departamento }}">
+                        <span class="campo-ayuda">Se completa automáticamente al elegir el rol y no puede modificarse manualmente.</span>
                     </label>
 
                     <label for="nombre">
@@ -183,9 +180,11 @@ if (btnClave && inpClave) {
     });
 }
 
-// Preselección inteligente del departamento según el rol elegido
+// Asignación fija (solo lectura) del departamento según el rol elegido
 const selRol = document.getElementById("rol");
-const selDepto = document.getElementById("id_departamento");
+const vistaDepto = document.getElementById("departamento_vista");
+const hidDepto = document.getElementById("id_departamento");
+const DEPTOS_BD = {{ departamentos|tojson }};
 const MAPA_ROL_DEPTO = {
     "Administrador": "Administracion",
     "Inspector": "Inspectores",
@@ -196,13 +195,29 @@ const MAPA_ROL_DEPTO = {
     "Jefe Unidad Ambiental": "Unidad Ambiental",
     "Jefe Gerencia de Proyectos": "Gerencia de Proyectos",
 };
-if (selRol && selDepto) {
-    selRol.addEventListener("change", () => {
-        const esperado = MAPA_ROL_DEPTO[selRol.value];
-        if (!esperado) return;
-        const opt = Array.from(selDepto.options).find((o) => o.dataset.nombre === esperado);
-        if (opt) selDepto.value = opt.value;
-    });
+function normDepto(t) {
+    return (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+function sincronizarDeptoPorRol() {
+    if (!selRol || !vistaDepto || !hidDepto) return;
+    const esperado = MAPA_ROL_DEPTO[selRol.value];
+    if (!esperado) {
+        vistaDepto.value = "";
+        hidDepto.value = "";
+        return;
+    }
+    const encontrado = DEPTOS_BD.find((d) => normDepto(d.nombre) === normDepto(esperado));
+    if (encontrado) {
+        vistaDepto.value = encontrado.nombre;
+        hidDepto.value = encontrado.id;
+    } else {
+        vistaDepto.value = esperado;
+        hidDepto.value = "";
+    }
+}
+if (selRol) {
+    selRol.addEventListener("change", sincronizarDeptoPorRol);
+    sincronizarDeptoPorRol();
 }
 
 // Filtros instantáneos en la tabla de usuarios (departamento, nombre, ID)

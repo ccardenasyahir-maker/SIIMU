@@ -1,0 +1,377 @@
+{% extends "base.html" %}
+{% block titulo %} - Indicador de Tiempos de Respuesta y Rendimiento Operativo{% endblock %}
+{% block clase %}pagina-reporte{% endblock %}
+{% block subtitulo_nav %}Reportes{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('dashboards') }}">← Volver</a>{% endblock %}
+{% block head %}
+<style>
+.rep-scope { --or:#F88331; --cr:#E8004B; --vd:#8ECB53; --am:#FFC200; --tx:#2b1d14; --mu:#7a6a5e; --bd:#e6ddd5; --bg:#fff; --ac:#fff3e8; }
+.rep-scope .pag { max-width:1320px; }
+.rep-scope h1 { margin:0 0 14px; font-size:25px; border-left:6px solid var(--or); padding-left:12px; color:var(--tx); }
+.rep-scope .filtros { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:18px; }
+.rep-scope .filtros label { font-size:10px; font-weight:700; color:var(--mu); text-transform:uppercase; display:flex; flex-direction:column; gap:3px; margin:0; }
+.rep-scope .filtros input, .rep-scope .filtros select { font:inherit; font-size:13px; padding:8px 10px; border:1px solid var(--bd); border-radius:8px; background:#fff; color:var(--tx); margin:0; width:auto; }
+.rep-scope button { font:inherit; font-weight:700; border-radius:8px; padding:9px 16px; cursor:pointer; border:1px solid var(--bd); background:#fff; color:var(--tx); }
+.rep-scope button.p { background:var(--or); border-color:var(--or); color:#fff; }
+
+/* Gráfico comparativo y tabla a la par */
+.rep-scope .rep6-grid {
+    display:grid;
+    grid-template-columns: 0.78fr 1.62fr;
+    gap:16px;
+    align-items:start;
+}
+.rep-scope .card { border:1px solid var(--bd); border-radius:12px; background:#fff; overflow:hidden; }
+.rep-scope .cp { padding:16px 18px; }
+.rep-scope .cp h3, .rep-scope .tb-head h3 {
+    margin:0 0 14px; font-size:12px; text-transform:uppercase; letter-spacing:.5px; color:var(--tx);
+}
+.rep-scope .cp h3:before, .rep-scope .tb-head h3:before {
+    content:""; display:inline-block; width:8px; height:8px; background:var(--or); margin-right:8px;
+}
+.rep-scope .tb-head { padding:14px 16px 0; }
+.rep-scope .tb { overflow-x:auto; }
+
+/* Gráfico de barras comparativo (Antes vs. Después) */
+.rep-scope .gb {
+    display:flex;
+    align-items:flex-end;
+    justify-content:center;
+    gap:44px;
+    height:230px;
+    border-bottom:1px solid var(--bd);
+    padding:26px 16px 0;
+}
+.rep-scope .col-wrap {
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:flex-end;
+    height:100%;
+}
+.rep-scope .col {
+    width:68px;
+    min-height:6px;
+    border-radius:8px 8px 0 0;
+    position:relative;
+    transition:height .25s ease;
+}
+.rep-scope .col span {
+    position:absolute;
+    top:-22px;
+    left:50%;
+    transform:translateX(-50%);
+    font-size:12.5px;
+    font-weight:800;
+    color:var(--tx);
+    white-space:nowrap;
+}
+.rep-scope .gl {
+    display:flex;
+    justify-content:center;
+    gap:44px;
+    margin-top:8px;
+    font-size:12px;
+    font-weight:700;
+    color:var(--tx);
+}
+.rep-scope .gl span { width:96px; text-align:center; line-height:1.25; }
+.rep-scope .leg {
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px 16px;
+    font-size:11.5px;
+    margin-top:14px;
+    padding-top:10px;
+    border-top:1px solid #f1e9e2;
+    color:var(--mu);
+}
+.rep-scope .nota-graf {
+    margin:10px 0 0;
+    font-size:11.5px;
+    color:var(--mu);
+    line-height:1.4;
+}
+.rep-scope .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; flex:none; }
+
+.rep-scope table { width:100%; border-collapse:collapse; }
+.rep-scope th {
+    background:var(--ac); text-align:left; font-size:10px; text-transform:uppercase;
+    color:#6b4a2e; padding:10px 9px; border-bottom:2px solid var(--or); white-space:nowrap;
+}
+.rep-scope td { padding:10px 9px; border-bottom:1px solid #f1e9e2; font-size:12.5px; }
+.rep-scope th.n, .rep-scope td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.rep-scope .sec td { background:#fdebd9; font-weight:700; font-size:12px; color:#6b4a2e; }
+.rep-scope .dep-cel { display:inline-flex; align-items:center; white-space:nowrap; }
+.rep-scope .est { border-radius:14px; padding:3px 10px; font-size:11.5px; font-weight:700; white-space:nowrap; display:inline-block; }
+.rep-scope .e-fin { background:#e8f4d9; color:#3d6b0c; }
+.rep-scope .e-pen { background:#fde4ec; color:#b0003a; }
+.rep-scope .e-neu { background:#f4eee8; color:#7a6a5e; }
+.rep-scope .vacio { padding:28px; text-align:center; color:var(--mu); }
+
+@media (max-width: 1020px) {
+    .rep-scope .rep6-grid { grid-template-columns:1fr; }
+}
+@media print {
+    .rep-scope .filtros, #btn-imp { display:none !important; }
+    .rep-scope .pag { max-width:none !important; width:100%; min-height:0; }
+    .rep-scope .rep-main { padding:12px 0 !important; }
+    .rep-scope .rep-footer { padding:10px 0 !important; }
+    .rep-scope .rep6-grid { grid-template-columns: 0.78fr 1.62fr; gap:12px; break-inside:avoid; }
+    .rep-scope .tb, .rep-scope .card { overflow:visible !important; }
+    .rep-scope th, .rep-scope td { padding:6px 5px !important; font-size:10.5px !important; }
+    .rep-scope .gb { height:185px; gap:28px; }
+    .rep-scope .col { width:52px; }
+    .rep-scope .gl { gap:28px; }
+}
+@page { size:A4 landscape; margin:12mm 12mm 16mm; }
+</style>
+{% endblock %}
+{% block contenido %}
+<div class="rep-scope">
+    <div class="pag">
+        <div class="rep-header-wrap">
+            <div class="rep-header-inner">
+                <div class="rep-screen-izq">Municipalidad de El Progreso, Yoro · Reporte oficial</div>
+                <div class="rep-print-ent">
+                    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="Alcaldía Municipal de El Progreso">
+                    <div>
+                        <b>MUNICIPALIDAD DE EL PROGRESO, YORO</b>
+                        <small>Alcaldía Municipal · Honduras, C.A.</small>
+                    </div>
+                </div>
+                <div class="rep-sello">
+                    <div class="rep-print-lg"><span class="marca-sii">SII</span><span class="marca-mu">MU</span></div>
+                    <div class="rep-meta-der">
+                        <div><b>Período:</b> <span id="per">—</span></div>
+                        <div><b>Generado:</b> <span id="gen"></span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="rep-print-barra"></div>
+        </div>
+
+        <div class="rep-main">
+            <h1>Indicador de Tiempos de Respuesta y Rendimiento Operativo</h1>
+            {% if rep_descripcion %}<p class="rep-desc">{{ rep_descripcion }}</p>{% endif %}
+
+            <form class="filtros" id="filtros" onsubmit="aplicar(event)" autocomplete="off">
+                <label>Desde<input type="date" id="f-desde"></label>
+                <label>Hasta<input type="date" id="f-hasta"></label>
+                <label>Departamento
+                    <select id="f-dep">
+                        <option value="">Todos</option>
+                        {% for lb in lineas_base %}
+                        <option value="{{ lb.departamento }}">{{ lb.departamento }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button class="p" type="submit">Aplicar filtros</button>
+                <button type="button" onclick="limpiar()">Limpiar</button>
+            </form>
+
+            <div class="rep6-grid">
+                <div class="card cp">
+                    <h3>Promedio general: antes vs. después de SIIMU (h)</h3>
+                    <div id="graf"></div>
+                    <p class="nota-graf">
+                        Compara el promedio de los tiempos históricos (<b>Respuesta_Viejo</b>) contra el promedio
+                        de los tiempos actuales calculados desde el inicio de cada actividad hasta su auditoría
+                        en estado <b>Terminado</b>.
+                    </p>
+                </div>
+
+                <div class="card tb">
+                    <div class="tb-head">
+                        <h3>Rendimiento por departamento (Meta: tiempo actual &lt; 40 % del tiempo anterior)</h3>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Departamento</th>
+                                <th class="n">Atendidas</th>
+                                <th class="n">Resp. antes</th>
+                                <th class="n">Resp. después</th>
+                                <th class="n">Reducción</th>
+                                <th>Meta</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="rep-footer">
+            <span>Responsable: <b>Gerencia de Planificación Urbana</b></span>
+            <span><button id="btn-imp" class="p" type="button" onclick="window.print()">Imprimir / Exportar PDF</button></span>
+        </div>
+    </div>
+</div>
+
+<script>
+const LINEAS_BASE = {{ lineas_base|tojson }};
+const ACTIVIDADES = {{ actividades_terminadas|tojson }};
+const $ = (id) => document.getElementById(id);
+
+function esc(txt) {
+    const d = document.createElement("div");
+    d.textContent = txt ?? "";
+    return d.innerHTML;
+}
+
+function norm(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+function fh(s) {
+    const dt = new Date(s);
+    if (Number.isNaN(dt.getTime())) return "--";
+    return dt.toLocaleString("es-HN", {
+        day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit", hour12: false,
+    });
+}
+
+function dmy(s) { return s ? s.split("-").reverse().join("/") : ""; }
+function pc(n) { return `${n.toFixed(1)} %`; }
+function avg(arr) { return arr.length ? arr.reduce((s, x) => s + x, 0) / arr.length : null; }
+
+$("gen").textContent = fh(new Date());
+
+function badgeMeta(despues, antes) {
+    if (despues === null || !(antes > 0)) {
+        return '<span class="est e-neu">--</span>';
+    }
+    // Meta: promedio actual estrictamente menor al 40% del tiempo registrado en Respuesta_Viejo
+    const cumple = despues < (antes * 0.40);
+    return cumple
+        ? '<span class="est e-fin">✔ Cumple</span>'
+        : '<span class="est e-pen">✖ No cumple</span>';
+}
+
+function pintarGrafico(promViejo, promNuevo) {
+    const vAntes = promViejo !== null ? promViejo : 0;
+    const vDesp = promNuevo !== null ? promNuevo : 0;
+    const maxVal = Math.max(vAntes, vDesp, 1);
+    const hAntes = promViejo !== null ? Math.max((vAntes / maxVal) * 84, 3) : 0;
+    const hDesp = promNuevo !== null ? Math.max((vDesp / maxVal) * 84, 3) : 0;
+    const lblAntes = promViejo !== null ? `${promViejo.toFixed(1)} h` : "--";
+    const lblDesp = promNuevo !== null ? `${promNuevo.toFixed(1)} h` : "--";
+
+    $("graf").innerHTML = `
+        <div class="gb">
+            <div class="col-wrap">
+                <div class="col" style="height:${hAntes}%; background:#c9bdb2">
+                    <span>${esc(lblAntes)}</span>
+                </div>
+            </div>
+            <div class="col-wrap">
+                <div class="col" style="height:${hDesp}%; background:#F88331">
+                    <span>${esc(lblDesp)}</span>
+                </div>
+            </div>
+        </div>
+        <div class="gl">
+            <span>Antes de SIIMU</span>
+            <span>Después de SIIMU</span>
+        </div>
+        <div class="leg">
+            <span><span class="dot" style="background:#c9bdb2"></span>Promedio tiempos viejos (Respuesta_Viejo)</span>
+            <span><span class="dot" style="background:#F88331"></span>Promedio actual SIIMU (actividades terminadas)</span>
+        </div>
+    `;
+}
+
+function actualizarPeriodo(desde, hasta) {
+    if (desde || hasta) {
+        $("per").textContent = (desde && hasta)
+            ? `${dmy(desde)} – ${dmy(hasta)}`
+            : (desde ? `Desde ${dmy(desde)}` : `Hasta ${dmy(hasta)}`);
+    } else if (ACTIVIDADES.length) {
+        const fechas = ACTIVIDADES.map((a) => (a.fecha || "").slice(0, 10)).filter(Boolean).sort();
+        $("per").textContent = fechas.length ? `${dmy(fechas[0])} – ${dmy(fechas[fechas.length - 1])}` : "Todos";
+    } else {
+        $("per").textContent = "Sin actividades terminadas";
+    }
+}
+
+function aplicar(e) {
+    if (e) e.preventDefault();
+    const dp = norm($("f-dep").value);
+    const desde = $("f-desde").value;
+    const hasta = $("f-hasta").value;
+
+    const basesVisibles = LINEAS_BASE.filter((lb) => !dp || norm(lb.departamento) === dp);
+    const actsFiltradas = ACTIVIDADES.filter((a) => {
+        const f = (a.fecha || "").slice(0, 10);
+        return (!dp || norm(a.departamento) === dp)
+            && (!desde || (f && f >= desde))
+            && (!hasta || (f && f <= hasta));
+    });
+
+    const filas = basesVisibles.map((lb) => {
+        const delDepto = actsFiltradas.filter(
+            (a) => (a.depto_id && a.depto_id === lb.depto_id) || norm(a.departamento) === norm(lb.departamento)
+        );
+        const atendidas = delDepto.length;
+        const antes = Number(lb.tiempo_viejo_horas || 0);
+        const despues = atendidas ? avg(delDepto.map((x) => Number(x.horas || 0))) : null;
+        const reduccion = (despues !== null && antes > 0) ? ((antes - despues) / antes) * 100 : null;
+        return {
+            departamento: lb.departamento,
+            color: lb.color || "#F88331",
+            atendidas,
+            antes,
+            despues,
+            reduccion,
+        };
+    });
+
+    // Promedio de todos los promedios viejos y promedio de todos los promedios calculados
+    const promViejo = avg(filas.filter((f) => f.antes > 0).map((f) => f.antes));
+    const promNuevo = avg(filas.filter((f) => f.despues !== null).map((f) => f.despues));
+    const totalAtendidas = filas.reduce((s, f) => s + f.atendidas, 0);
+    const redGlobal = (promNuevo !== null && promViejo !== null && promViejo > 0)
+        ? ((promViejo - promNuevo) / promViejo) * 100
+        : null;
+
+    pintarGrafico(promViejo, promNuevo);
+
+    if (!filas.length) {
+        $("tbody").innerHTML = '<tr><td colspan="6" class="vacio">No hay departamentos registrados en Respuesta_Viejo.</td></tr>';
+    } else {
+        const htmlFilas = filas.map((f) => `
+            <tr>
+                <td><span class="dep-cel"><span class="dot" style="background:${esc(f.color)}"></span><b>${esc(f.departamento)}</b></span></td>
+                <td class="n">${f.atendidas}</td>
+                <td class="n">${f.antes.toFixed(1)} h</td>
+                <td class="n">${f.despues !== null ? `${f.despues.toFixed(1)} h` : "--"}</td>
+                <td class="n"><b>${f.reduccion !== null ? pc(f.reduccion) : "--"}</b></td>
+                <td>${badgeMeta(f.despues, f.antes)}</td>
+            </tr>`).join("");
+
+        const filaTotal = `
+            <tr class="sec">
+                <td>Promedio general</td>
+                <td class="n">${totalAtendidas}</td>
+                <td class="n">${promViejo !== null ? `${promViejo.toFixed(1)} h` : "--"}</td>
+                <td class="n">${promNuevo !== null ? `${promNuevo.toFixed(1)} h` : "--"}</td>
+                <td class="n">${redGlobal !== null ? pc(redGlobal) : "--"}</td>
+                <td>${badgeMeta(promNuevo, promViejo)}</td>
+            </tr>`;
+
+        $("tbody").innerHTML = htmlFilas + filaTotal;
+    }
+
+    actualizarPeriodo(desde, hasta);
+}
+
+function limpiar() {
+    $("filtros").reset();
+    aplicar();
+}
+
+aplicar();
+</script>
+{% endblock %}

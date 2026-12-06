@@ -35,6 +35,115 @@ body::before, body::after {
 body::before { top: 0; }
 body::after { bottom: 0; }
 
+.marca-sii { color: #F88331; }
+.marca-mu { color: #E8004B; }
+
+/* Contenedor unificado para reportes con navbar del sistema */
+.pagina-reporte > main {
+    flex: 1;
+    padding: 0;
+    background: #fff;
+}
+.rep-scope {
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    color: #2b1d14;
+    background: #fff;
+    font-size: 14px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+.rep-scope .pag {
+    max-width: 1180px;
+    margin: 0 auto;
+    background: #fff;
+    min-height: calc(100vh - 96px);
+    display: flex;
+    flex-direction: column;
+}
+.rep-scope .rep-header-wrap {
+    border-bottom: 1px solid #f0e6de;
+    background: #fffbf8;
+}
+.rep-scope .rep-header-inner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    padding: 12px 28px 10px;
+    font-size: 13px;
+    color: #7a6a5e;
+}
+.rep-scope .rep-screen-izq { font-weight: 600; color: #5b483a; }
+.rep-scope .rep-print-ent { display: none; align-items: center; gap: 14px; }
+.rep-scope .rep-print-ent img { width: 56px; height: 56px; object-fit: contain; }
+.rep-scope .rep-print-ent b { font-size: 17px; letter-spacing: .2px; color: #2b1d14; display: block; }
+.rep-scope .rep-print-ent small { display: block; color: #7a6a5e; font-size: 12.5px; }
+.rep-scope .rep-sello { text-align: right; }
+.rep-scope .rep-print-lg { display: none; font-size: 22px; font-weight: 800; line-height: 1.1; }
+.rep-scope .rep-meta-der { display: flex; gap: 18px; flex-wrap: wrap; }
+.rep-scope .rep-meta-der b { color: #7a6a5e; font-weight: 600; }
+.rep-scope .rep-meta-der span { font-weight: 700; color: #2b1d14; }
+.rep-scope .rep-print-barra {
+    display: none;
+    height: 5px;
+    background: linear-gradient(90deg, #F88331 25%, #E8004B 25% 50%, #8ECB53 50% 75%, #FFC200 75%);
+}
+.rep-scope .rep-desc {
+    margin: -10px 0 18px 18px;
+    color: #7a6a5e;
+    font-size: 13.5px;
+    line-height: 1.45;
+}
+.rep-scope .rep-main { padding: 20px 28px; flex: 1; }
+.rep-scope .rep-footer {
+    border-top: 3px solid #F88331;
+    background: #fff;
+    padding: 12px 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    color: #7a6a5e;
+    font-size: 12px;
+    flex-wrap: wrap;
+}
+
+/* Paginación estándar de reportes (estilo reporte8_analisis_lluvias-v4) */
+.rep-scope .paginacion {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 12px; flex-wrap: wrap; padding: 12px 14px;
+    background: #fbf7f3; border-top: 1px solid #e6ddd5;
+}
+.rep-scope .pag-info { font-size: 12px; color: #7a6a5e; }
+.rep-scope .pag-info b { color: #2b1d14; }
+.rep-scope .pag-ctrl { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rep-scope .pag-btn {
+    padding: 6px 11px; font-size: 12px; font-weight: 700; border-radius: 7px;
+    border: 1px solid #e6ddd5; background: #fff; color: #2b1d14; cursor: pointer;
+}
+.rep-scope .pag-btn:hover:not(:disabled) { background: #fff3e8; border-color: #f6cfae; }
+.rep-scope .pag-btn.act { background: #F88331; border-color: #F88331; color: #fff; }
+.rep-scope .pag-btn:disabled { opacity: .45; cursor: not-allowed; }
+.rep-scope .pag-sep { color: #7a6a5e; padding: 0 4px; font-size: 12px; }
+
+@media print {
+    .pagina-reporte::before,
+    .pagina-reporte::after,
+    .pagina-reporte > .encabezado-nav {
+        display: none !important;
+    }
+    .pagina-reporte { padding: 0 !important; }
+    .rep-scope .rep-header-wrap { border-bottom: 0; background: #fff !important; }
+    .rep-scope .rep-header-inner { padding: 8px 0 12px !important; }
+    .rep-scope .rep-screen-izq { display: none !important; }
+    .rep-scope .rep-print-ent { display: flex !important; }
+    .rep-scope .rep-print-lg { display: block !important; }
+    .rep-scope .rep-meta-der { display: block !important; margin-top: 6px; font-size: 13px; line-height: 1.5; text-align: right; }
+    .rep-scope .rep-print-barra { display: block !important; }
+    .rep-scope .paginacion { display: none !important; }
+}
+
 /* ---------- Encabezado / Navbar ---------- */
 .encabezado {
     display: flex; align-items: center; justify-content: space-between;
@@ -1034,6 +1143,11 @@ input[type="file"] { padding: 9px; background: #fff; }
 .link-discreto-rio:hover { color: #0284c7; text-decoration: underline; }
 .link-discreto-leyenda { font-size: .78rem; opacity: .75; margin-left: 6px; }
 .link-discreto-leyenda:hover { opacity: 1; }
+.aviso-inline-asig {
+    display: inline-block; font-size: .78rem; font-weight: 600;
+    color: #9a3412; background: #fff7ed; border: 1px solid #fed7aa;
+    border-radius: 8px; padding: 5px 9px; line-height: 1.3;
+}
 
 @media (max-width: 680px) {
     .form-grid-2, .antes-despues-fechas, .antes-despues-grid { grid-template-columns: 1fr; }

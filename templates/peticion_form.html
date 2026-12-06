@@ -33,10 +33,11 @@
             <div class="form-seccion">
                 <h3 class="form-seccion-titulo">1. Clasificación y fecha</h3>
                 <div class="form-grid-2">
-                    <label for="fecha">
-                        Fecha y hora de registro
-                        <input id="fecha" name="fecha" type="datetime-local" min="{{ ahora_min }}" value="{{ valores.fecha }}" required>
-                        <span class="campo-ayuda">No puede ser una fecha pasada. Se guarda también como fecha de creación de la actividad.</span>
+                    <label for="fecha_vista">
+                        Fecha y hora de registro (automática)
+                        <input id="fecha_vista" type="text" value="{{ ahora_vista }}" readonly disabled
+                               style="background:#f8fafc; font-weight:600; color:#1e293b; cursor:not-allowed;">
+                        <span class="campo-ayuda">Se captura automáticamente la fecha y hora exacta al guardar (igual en la actividad).</span>
                     </label>
 
                     <label for="buscar-zona">

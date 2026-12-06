@@ -18,7 +18,7 @@
             <a class="nav-marca" href="{{ url_for('panel') }}" aria-label="Ir al panel principal de SIIMU">
                 <img class="logo" src="{{ url_for('static', filename='img/logo.png') }}" alt="Escudo de la Alcaldía de El Progreso" onerror="this.style.display='none'">
                 <span class="nav-marca-txt">
-                    <strong>SIIMU</strong>
+                    <strong><span class="marca-sii">SII</span><span class="marca-mu">MU</span></strong>
                     <small>{% block subtitulo_nav %}{{ ROLES.get(sesion.rol, '') }}{% endblock %}</small>
                 </span>
             </a>
@@ -116,7 +116,7 @@
             {% block volver_publico %}{% endblock %}
         </div>
         <div class="titulo">
-            <h1>SIIMU</h1>
+            <h1><span class="marca-sii">SII</span><span class="marca-mu">MU</span></h1>
             <p class="{% block subtitulo_clase %}{% endblock %}">{% block subtitulo %}{% endblock %}</p>
         </div>
         <div class="lado">

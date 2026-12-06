@@ -8,6 +8,7 @@ from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash, send_from_directory
 
 import os
+import re
 from uuid import uuid4
 
 import datos
@@ -458,6 +459,7 @@ def rutas_visitas():
         denuncias=datos.listar_denuncias_emitidas_bd(),
         departamentos=datos.listar_departamentos_bd(),
         zonas=datos.listar_zonas_bd(),
+        prioridades=datos.PRIORIDADES,
     )
 
 
@@ -621,9 +623,8 @@ def peticiones():
 @solo_admin
 def peticion_nueva():
     errores = []
-    ahora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+    ahora_vista = datetime.now().strftime("%d/%m/%Y %H:%M")
     valores = {
-        "fecha": ahora,
         "id_categoria": "",
         "categoria_nombre": "",
         "id_zona": "",
@@ -639,7 +640,6 @@ def peticion_nueva():
     if request.method == "POST":
         f = request.form
         valores = {
-            "fecha": f.get("fecha", "").strip(),
             "id_categoria": f.get("id_categoria", "").strip(),
             "categoria_nombre": f.get("categoria_nombre", "").strip(),
             "id_zona": f.get("id_zona", "").strip(),
@@ -653,7 +653,7 @@ def peticion_nueva():
             "descripcion": f.get("descripcion", "").strip(),
         }
         creada, errores = datos.crear_denuncia_bd(
-            valores["fecha"],
+            None,
             valores["id_categoria"],
             valores["id_zona"],
             valores["id_departamento"],
@@ -673,7 +673,7 @@ def peticion_nueva():
 
     return render_template(
         "peticion_form.html",
-        ahora_min=ahora,
+        ahora_vista=ahora_vista,
         categorias=datos.listar_categorias_bd(),
         zonas=datos.listar_zonas_bd(),
         departamentos=datos.listar_departamentos_bd(),
@@ -752,11 +752,193 @@ def dashboards():
     return render_template("dashboard.html", reportes=REPORTES)
 
 
+def _alcance_css_reporte(css_texto):
+    """
+    Aísla el CSS de los archivos HTML en /reportes dentro de `.rep-scope`
+    para preservar su diseño sin alterar el navbar global de SIIMU.
+    """
+    css_limpio = re.sub(r"/\*.*?\*/", "", css_texto or "", flags=re.S)
+
+    def _transformar_selector(sel):
+        s = sel.strip()
+        if not s:
+            return s
+        if s in (":root", "html", "body", "html,body"):
+            return ".rep-scope"
+        if s == "*":
+            return ".rep-scope *"
+        if s.startswith("body"):
+            return ".rep-scope" + s[4:]
+        if s.startswith("html"):
+            return ".rep-scope" + s[4:]
+        if s == "header" or s.startswith("header ") or s.startswith("header."):
+            return ".rep-scope .rep-print-only" + s[6:]
+        if s == "main" or s.startswith("main ") or s.startswith("main."):
+            return ".rep-scope .rep-main" + s[4:]
+        if s == "footer" or s.startswith("footer ") or s.startswith("footer."):
+            return ".rep-scope .rep-footer" + s[6:]
+        return f".rep-scope {s}"
+
+    def _procesar(bloque):
+        out = []
+        i, n = 0, len(bloque)
+        while i < n:
+            while i < n and bloque[i].isspace():
+                i += 1
+            if i >= n:
+                break
+            ini = i
+            while i < n and bloque[i] not in "{;":
+                i += 1
+            if i >= n:
+                break
+            if bloque[i] == ";":
+                out.append(bloque[ini : i + 1])
+                i += 1
+                continue
+            cabecera = bloque[ini:i].strip()
+            prof = 0
+            cuerpo_ini = i + 1
+            while i < n:
+                if bloque[i] == "{":
+                    prof += 1
+                elif bloque[i] == "}":
+                    prof -= 1
+                    if prof == 0:
+                        break
+                i += 1
+            cuerpo = bloque[cuerpo_ini:i]
+            i += 1
+            cab_low = cabecera.lower()
+            if cab_low.startswith("@page"):
+                out.append(f"{cabecera}{{{cuerpo}}}")
+            elif cab_low.startswith("@media"):
+                out.append(f"{cabecera}{{{_procesar(cuerpo)}}}")
+            elif cab_low.startswith("@"):
+                out.append(f"{cabecera}{{{cuerpo}}}")
+            else:
+                sels = [_transformar_selector(p) for p in cabecera.split(",")]
+                out.append(f"{', '.join(sels)}{{{cuerpo}}}")
+        return "\n".join(out)
+
+    return _procesar(css_limpio)
+
+
+def _preparar_reporte_html(ruta_archivo, descripcion=""):
+    """Extrae título, CSS aislado, contenido principal, pie y scripts de un reporte HTML."""
+    with open(ruta_archivo, encoding="utf-8") as fh:
+        html = fh.read()
+    m_tit = re.search(r"<title>(.*?)</title>", html, re.S | re.I)
+    estilos = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", html, re.S | re.I))
+    m_main = re.search(r"<main[^>]*>(.*?)</main>", html, re.S | re.I)
+    m_foot = re.search(r"<footer[^>]*>(.*?)</footer>", html, re.S | re.I)
+    scripts = "\n".join(re.findall(r"<script[^>]*>.*?</script>", html, re.S | re.I))
+
+    main_html = m_main.group(1) if m_main else ""
+    main_html = re.sub(r'<button[^>]*class="reg"[^>]*>.*?</button>', "", main_html, flags=re.S | re.I)
+    if descripcion:
+        desc_esc = (
+            descripcion.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        )
+        main_html = re.sub(
+            r"(</h1>)",
+            rf'\1<p class="rep-desc">{desc_esc}</p>',
+            main_html,
+            count=1,
+            flags=re.I,
+        )
+    return {
+        "titulo": m_tit.group(1).strip() if m_tit else "Reporte",
+        "css": _alcance_css_reporte(estilos),
+        "main": main_html,
+        "footer": m_foot.group(1) if m_foot else "",
+        "scripts": scripts,
+    }
+
+
 @app.route("/reportes/<int:numero>")
 @solo_admin
 def reporte(numero):
     r = next((x for x in REPORTES if x["n"] == numero), None) or abort(404)
-    return send_from_directory(os.path.join(app.root_path, "reportes"), r["archivo"])
+    if numero == 1:
+        return render_template(
+            "reporte1_bitacora_inspeccion.html",
+            incidencias_datos=datos.listar_reporte1_incidencias_bd(),
+            departamentos_filtro=datos.listar_departamentos_bd(),
+            estados_filtro=datos.ESTADOS_ACTIVIDAD,
+            rep_descripcion=r["texto"],
+        )
+    if numero == 2:
+        return render_template(
+            "reporte2_orden_trabajo.html",
+            ordenes_datos=datos.listar_reporte2_ordenes_bd(),
+            departamentos_filtro=datos.listar_departamentos_bd(),
+            estados_filtro=datos.ESTADOS_ACTIVIDAD,
+            rep_descripcion=r["texto"],
+        )
+    if numero == 3:
+        return render_template(
+            "reporte3_contrainspeccion.html",
+            auditorias_datos=datos.listar_reporte3_auditorias_bd(),
+            departamentos_filtro=datos.listar_departamentos_bd(),
+            estados_filtro=datos.ESTADOS_AUDITORIA,
+            rep_descripcion=r["texto"],
+        )
+    if numero == 4:
+        return render_template(
+            "reporte4_denuncias.html",
+            denuncias_datos=datos.listar_reporte4_denuncias_bd(),
+            categorias_filtro=datos.listar_categorias_bd(),
+            departamentos_filtro=datos.listar_departamentos_bd(),
+            estados_filtro=datos.ESTADOS_ACTIVIDAD,
+            rep_descripcion=r["texto"],
+        )
+    if numero == 5:
+        actividades_datos, deptos_operativos = datos.listar_reporte5_actividades_bd()
+        return render_template(
+            "reporte5_resumen_ejecutivo.html",
+            actividades_datos=actividades_datos,
+            deptos_operativos=deptos_operativos,
+            estados_cols=datos.ESTADOS_ACTIVIDAD,
+            rep_descripcion=r["texto"],
+        )
+    if numero == 6:
+        lineas_base, actividades_terminadas = datos.listar_reporte6_tiempos_bd()
+        return render_template(
+            "reporte6_tiempos_respuesta.html",
+            lineas_base=lineas_base,
+            actividades_terminadas=actividades_terminadas,
+            rep_descripcion=r["texto"],
+        )
+    if numero == 7:
+        configs_datos, movimientos_datos = datos.listar_ahorros_reprocesos_bd()
+        return render_template(
+            "reporte7_ahorros.html",
+            configs_datos=configs_datos,
+            movimientos_datos=movimientos_datos,
+            rep_descripcion=r["texto"],
+        )
+    if numero == 8:
+        reportes_datos, maquinarias_por_em, rio_por_em = datos.listar_reporte8_emergencias_bd()
+        return render_template(
+            "reporte8_analisis_lluvias.html",
+            reportes_datos=reportes_datos,
+            maquinarias_por_em=maquinarias_por_em,
+            rio_por_em=rio_por_em,
+            rep_descripcion=r["texto"],
+        )
+    ruta_rep = os.path.join(app.root_path, "reportes", r["archivo"])
+    partes = _preparar_reporte_html(ruta_rep, descripcion=r["texto"])
+    return render_template(
+        "reporte_shell.html",
+        rep_titulo=partes["titulo"],
+        rep_css=partes["css"],
+        rep_main=partes["main"],
+        rep_footer=partes["footer"],
+        rep_scripts=partes["scripts"],
+    )
 
 
 # --- Procesos administrativos (catálogos y parámetros exclusivos del admin) -
@@ -1288,6 +1470,102 @@ def admin_inventario_editar(inv_id):
     )
 
 
+@app.route("/admin/procesos/ahorros", methods=["GET", "POST"])
+@solo_admin
+def admin_ahorros():
+    configs, movimientos = datos.listar_ahorros_reprocesos_bd()
+    errores = []
+    valores = {
+        "id_config": configs[0]["id"] if configs else "",
+        "concepto": "",
+        "gasto_cuadrillas_ahora": "0.00",
+        "perdida_reproceso_ahora": "0.00",
+    }
+    if request.method == "POST":
+        valores = {
+            "id_config": request.form.get("id_config", "").strip(),
+            "concepto": request.form.get("concepto", "").strip(),
+            "gasto_cuadrillas_ahora": request.form.get("gasto_cuadrillas_ahora", "").strip(),
+            "perdida_reproceso_ahora": request.form.get("perdida_reproceso_ahora", "").strip(),
+        }
+        creado, errores = datos.crear_movimiento_ahorro_bd(
+            valores["id_config"],
+            valores["concepto"],
+            valores["gasto_cuadrillas_ahora"],
+            valores["perdida_reproceso_ahora"],
+        )
+        if creado:
+            flash(f"Movimiento {creado['id']} registrado correctamente en Ahorro_Reprocesos_Movimientos.", "ok")
+            return redirect(url_for("admin_ahorros"))
+
+    total_delta_gasto = sum(m["gasto_cuadrillas_ahora"] for m in movimientos)
+    total_delta_perdida = sum(m["perdida_reproceso_ahora"] for m in movimientos)
+    return render_template(
+        "admin_ahorros.html",
+        configs=configs,
+        movimientos=movimientos,
+        total_delta_gasto=total_delta_gasto,
+        total_delta_perdida=total_delta_perdida,
+        valores=valores,
+        errores=errores,
+        editando=None,
+    )
+
+
+@app.route("/admin/procesos/ahorros/<mid>/editar", methods=["GET", "POST"])
+@solo_admin
+def admin_ahorros_editar(mid):
+    editando = datos.obtener_movimiento_ahorro_bd(mid) or abort(404)
+    errores = []
+    valores = {
+        "id_config": editando["id_config"],
+        "concepto": editando["concepto"],
+        "gasto_cuadrillas_ahora": f"{editando['gasto_cuadrillas_ahora']:.2f}",
+        "perdida_reproceso_ahora": f"{editando['perdida_reproceso_ahora']:.2f}",
+    }
+    if request.method == "POST":
+        valores = {
+            "id_config": request.form.get("id_config", "").strip(),
+            "concepto": request.form.get("concepto", "").strip(),
+            "gasto_cuadrillas_ahora": request.form.get("gasto_cuadrillas_ahora", "").strip(),
+            "perdida_reproceso_ahora": request.form.get("perdida_reproceso_ahora", "").strip(),
+        }
+        actualizado, errores = datos.actualizar_movimiento_ahorro_bd(
+            mid,
+            valores["id_config"],
+            valores["concepto"],
+            valores["gasto_cuadrillas_ahora"],
+            valores["perdida_reproceso_ahora"],
+        )
+        if actualizado:
+            flash(f"Movimiento {actualizado['id']} actualizado correctamente.", "ok")
+            return redirect(url_for("admin_ahorros"))
+
+    configs, movimientos = datos.listar_ahorros_reprocesos_bd()
+    total_delta_gasto = sum(m["gasto_cuadrillas_ahora"] for m in movimientos)
+    total_delta_perdida = sum(m["perdida_reproceso_ahora"] for m in movimientos)
+    return render_template(
+        "admin_ahorros.html",
+        configs=configs,
+        movimientos=movimientos,
+        total_delta_gasto=total_delta_gasto,
+        total_delta_perdida=total_delta_perdida,
+        valores=valores,
+        errores=errores,
+        editando=editando,
+    )
+
+
+@app.route("/admin/procesos/ahorros/<mid>/eliminar", methods=["POST"])
+@solo_admin
+def admin_ahorros_eliminar(mid):
+    if datos.eliminar_movimiento_ahorro_bd(mid):
+        flash(f"Movimiento {mid} eliminado correctamente.", "ok")
+    else:
+        flash(f"No se encontró el movimiento {mid}.", "error")
+    return redirect(url_for("admin_ahorros"))
+
+
 @app.route("/admin/procesos/tiempos-respuesta", methods=["GET", "POST"])
 @solo_admin
 def admin_tiempos_respuesta():
@@ -1556,6 +1834,75 @@ def inspector_auditoria(aid):
     return render_template(
         "inspector_auditoria.html",
         a=act,
+        valores=valores,
+        errores=errores,
+    )
+
+
+@app.route("/inspector/denuncia/<did>/editar", methods=["GET", "POST"])
+@solo_inspector
+def inspector_editar_denuncia(did):
+    """
+    Permite a cualquier inspector editar una denuncia en dbo.Denuncias siempre que
+    no haya sido asignada a otro inspector en dbo.Asignar_rutas.
+    """
+    denuncia = datos.obtener_denuncia_bd(did) or abort(404)
+    asignado_id = datos.obtener_inspector_asignado_denuncia_bd(did)
+    if asignado_id and asignado_id != session["uid"]:
+        flash(f"Denuncia asignada a inspector codigo: {asignado_id}", "error")
+        return redirect(url_for("actividad_detalle", aid=denuncia["id_actividad"]))
+
+    errores = []
+    valores = {
+        "id_categoria": denuncia["id_categoria"],
+        "categoria_nombre": denuncia["categoria"],
+        "depto_nombre": denuncia["departamento"],
+        "id_zona": denuncia["id_zona"],
+        "zona_nombre": denuncia["zona"],
+        "nombre_denunciante": "" if denuncia["denunciante"] == "Anónimo" else denuncia["denunciante"],
+        "contacto": "" if denuncia["contacto"] == "-" else denuncia["contacto"],
+        "lat": f"{denuncia['lat']:.6f}",
+        "lng": f"{denuncia['lng']:.6f}",
+        "referencia": denuncia["referencia"],
+        "descripcion": denuncia["descripcion"],
+    }
+
+    if request.method == "POST":
+        f = request.form
+        valores = {
+            "id_categoria": f.get("id_categoria", "").strip(),
+            "categoria_nombre": f.get("categoria_nombre", "").strip(),
+            "depto_nombre": denuncia["departamento"],
+            "id_zona": f.get("id_zona", "").strip(),
+            "zona_nombre": f.get("zona_nombre", "").strip(),
+            "nombre_denunciante": f.get("nombre_denunciante", "").strip(),
+            "contacto": f.get("contacto", "").strip(),
+            "lat": f.get("lat", "").strip(),
+            "lng": f.get("lng", "").strip(),
+            "referencia": f.get("referencia", "").strip(),
+            "descripcion": f.get("descripcion", "").strip(),
+        }
+        actualizada, errores = datos.actualizar_denuncia_inspector_bd(
+            did,
+            session["uid"],
+            valores["id_categoria"],
+            valores["id_zona"],
+            valores["nombre_denunciante"],
+            valores["contacto"],
+            valores["lat"],
+            valores["lng"],
+            valores["referencia"],
+            valores["descripcion"],
+        )
+        if actualizada:
+            flash(f"Denuncia {actualizada['id']} actualizada correctamente.", "ok")
+            return redirect(url_for("actividad_detalle", aid=actualizada["id_actividad"]))
+
+    return render_template(
+        "inspector_editar_denuncia.html",
+        d=denuncia,
+        categorias=datos.listar_categorias_bd(),
+        zonas=datos.listar_zonas_bd(),
         valores=valores,
         errores=errores,
     )

@@ -1,0 +1,564 @@
+{% extends "base.html" %}
+{% block titulo %} - Análisis Extraordinario de Daños por Temporada de Lluvias y Huracanes{% endblock %}
+{% block clase %}pagina-reporte{% endblock %}
+{% block subtitulo_nav %}Reportes{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('dashboards') }}">← Volver</a>{% endblock %}
+{% block head %}
+<style>
+.rep-scope { --or:#F88331; --cr:#E8004B; --vd:#8ECB53; --am:#FFC200; --tx:#2b1d14; --mu:#7a6a5e; --bd:#e6ddd5; --bg:#fff; --ac:#fff3e8; }
+.rep-scope .pag { max-width:1240px; }
+.rep-scope h1 { margin:0 0 14px; font-size:25px; border-left:6px solid var(--or); padding-left:12px; color:var(--tx); }
+.rep-scope .filtros { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:16px; }
+.rep-scope .filtros label { font-size:10px; font-weight:700; color:var(--mu); text-transform:uppercase; display:flex; flex-direction:column; gap:3px; margin:0; }
+.rep-scope .filtros input, .rep-scope .filtros select { font:inherit; font-size:13px; padding:8px 10px; border:1px solid var(--bd); border-radius:8px; background:#fff; color:var(--tx); margin:0; width:auto; }
+.rep-scope button { font:inherit; font-weight:700; border-radius:8px; padding:9px 16px; cursor:pointer; border:1px solid var(--bd); background:#fff; color:var(--tx); }
+.rep-scope button:disabled { opacity:.45; cursor:not-allowed; }
+.rep-scope button.p { background:var(--or); border-color:var(--or); color:#fff; }
+.rep-scope .card { border:1px solid var(--bd); border-radius:12px; background:#fff; overflow:hidden; }
+.rep-scope .tb { overflow-x:auto; }
+.rep-scope table { width:100%; border-collapse:collapse; }
+.rep-scope th { background:var(--ac); text-align:left; font-size:10.5px; text-transform:uppercase; color:#6b4a2e; padding:11px 12px; border-bottom:2px solid var(--or); white-space:nowrap; }
+.rep-scope td { padding:11px 12px; border-bottom:1px solid #f1e9e2; font-size:13px; }
+.rep-scope tbody tr { cursor:pointer; }
+.rep-scope tbody tr:hover { background:#fffaf5; }
+.rep-scope tbody tr.sel { background:var(--ac); }
+.rep-scope td.cod { font-weight:700; white-space:nowrap; }
+.rep-scope td.fh { white-space:nowrap; }
+.rep-scope tr.sel td.cod { color:var(--cr); }
+.rep-scope .em-sub { display:block; font-weight:400; font-size:12px; color:var(--mu); margin-top:2px; }
+.rep-scope .tipo-pill { display:inline-block; font-size:10.5px; font-weight:700; border-radius:999px; padding:2px 8px; margin-left:6px; vertical-align:middle; }
+.rep-scope .t-comun { background:#fff3e8; color:#a8530f; border:1px solid #f6cfae; }
+.rep-scope .t-maq { background:#f3ecff; color:#6b21a8; border:1px solid #d8b4fe; }
+.rep-scope .t-rio { background:#e8f6ff; color:#0369a1; border:1px solid #bae6fd; }
+.rep-scope .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
+.rep-scope .est { border-radius:14px; padding:3px 10px; font-size:11.5px; font-weight:700; white-space:nowrap; display:inline-block; }
+.rep-scope .e-pen { background:#fde4ec; color:#b0003a; }
+.rep-scope .e-pro { background:#fdebd9; color:#a8530f; }
+.rep-scope .e-fin { background:#e8f4d9; color:#3d6b0c; }
+.rep-scope .sec td { background:#fdebd9; font-weight:700; font-size:11.5px; text-transform:uppercase; color:#6b4a2e; }
+.rep-scope .n, .rep-scope th.n { text-align:right; font-variant-numeric:tabular-nums; }
+.rep-scope .vacio { padding:38px; text-align:center; color:var(--mu); }
+
+/* Ventana emergente (Modal) para el detalle del reporte */
+.rep-scope .modal-backdrop {
+    position:fixed; inset:0; background:rgba(43,29,20,.55);
+    display:none; align-items:center; justify-content:center;
+    padding:20px; z-index:2500;
+}
+.rep-scope .modal-backdrop.abierto { display:flex; }
+.rep-scope .modal-dialog {
+    background:#fff; border-radius:12px; border:1px solid var(--bd);
+    border-top:5px solid var(--cr); width:100%; max-width:880px;
+    max-height:90vh; overflow-y:auto; box-shadow:0 20px 50px rgba(0,0,0,.22);
+    padding:20px 24px; position:relative;
+}
+.rep-scope .det-head {
+    display:flex; justify-content:space-between; align-items:flex-start;
+    gap:12px; flex-wrap:wrap; border-bottom:1px solid var(--bd); padding-bottom:12px;
+}
+.rep-scope .det-head h3 { margin:0 0 6px; font-size:12px; letter-spacing:.5px; text-transform:uppercase; }
+.rep-scope .det-head h3:before { content:""; display:inline-block; width:8px; height:8px; background:var(--or); margin-right:8px; }
+.rep-scope .det-head .cd { font-size:21px; font-weight:700; color:var(--cr); }
+.rep-scope .modal-acciones { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.rep-scope .det-link { font-size:12px; font-weight:700; color:#a8530f; text-decoration:none; background:var(--ac); border:1px solid #f6cfae; border-radius:999px; padding:6px 12px; }
+.rep-scope .det-link:hover { background:#ffe4cc; }
+.rep-scope .btn-x { padding:8px 13px; font-size:13px; line-height:1; }
+.rep-scope .fila { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px 16px; margin:14px 0; }
+.rep-scope .k { font-size:10px; font-weight:700; color:var(--mu); text-transform:uppercase; }
+.rep-scope .v { font-weight:600; margin-top:2px; font-size:13.5px; }
+.rep-scope .foto {
+    height:230px; border-radius:10px; border:1px solid var(--bd);
+    background:#efe9e3; display:flex; align-items:center; justify-content:center;
+    color:var(--mu); font-size:12px; margin:8px 0; overflow:hidden;
+}
+.rep-scope .foto img { width:100%; height:100%; object-fit:cover; display:block; }
+.rep-scope .desc { margin-top:4px; line-height:1.45; font-size:13.5px; }
+.rep-scope .cp { padding:14px 0 4px; margin-top:12px; border-top:1px solid var(--bd); }
+.rep-scope .cp h3 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:.5px; }
+.rep-scope .cp h3:before { content:""; display:inline-block; width:8px; height:8px; background:var(--or); margin-right:8px; }
+.rep-scope .leg { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; margin-top:8px; color:var(--mu); }
+.rep-scope .rio-tabla { margin-top:12px; }
+.rep-scope .rio-tabla tr.sel-rio td { background:var(--ac); font-weight:700; }
+
+@media (max-width: 760px) { .rep-scope .fila { grid-template-columns:1fr 1fr; } .rep-scope .modal-dialog { padding:16px; } }
+@media (max-width: 520px) { .rep-scope .fila { grid-template-columns:1fr; } }
+
+@media print {
+    .rep-scope .filtros, #tabla-wrap, .no-print, .rep-scope .det-link { display:none !important; }
+    .rep-scope .pag { max-width:none !important; width:100%; min-height:0; }
+    .rep-scope .rep-main { padding:8px 0 !important; }
+    .rep-scope .rep-footer { padding:8px 0 !important; }
+    .rep-scope .modal-backdrop {
+        position:static !important; inset:auto !important; background:transparent !important;
+        padding:0 !important; display:block !important;
+    }
+    .rep-scope .modal-dialog {
+        box-shadow:none !important; border:0 !important; border-top:3px solid var(--cr) !important;
+        border-radius:0 !important; max-width:none !important; max-height:none !important;
+        overflow:visible !important; padding:8px 0 !important; width:100% !important;
+    }
+    .rep-scope .det-head { padding-bottom:6px; border-bottom:0; }
+    .rep-scope .det-head .cd { font-size:17px; }
+    .rep-scope .fila { gap:6px 12px; margin:8px 0; }
+    .rep-scope .foto { height:180px; margin:6px 0; }
+    .rep-scope #rio svg { max-height:135px; }
+    .rep-scope th, .rep-scope td { padding:4px 6px !important; font-size:10.5px !important; }
+    .rep-scope tr { break-inside:avoid; }
+}
+@page { size:A4; margin:12mm 12mm 16mm; }
+</style>
+{% endblock %}
+{% block contenido %}
+<div class="rep-scope">
+    <div class="pag">
+        <div class="rep-header-wrap">
+            <div class="rep-header-inner">
+                <div class="rep-screen-izq">Municipalidad de El Progreso, Yoro · Reporte oficial Ad Hoc</div>
+                <div class="rep-print-ent">
+                    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="Alcaldía Municipal de El Progreso">
+                    <div>
+                        <b>MUNICIPALIDAD DE EL PROGRESO, YORO</b>
+                        <small>Alcaldía Municipal · Honduras, C.A.</small>
+                    </div>
+                </div>
+                <div class="rep-sello">
+                    <div class="rep-print-lg"><span class="marca-sii">SII</span><span class="marca-mu">MU</span></div>
+                    <div class="rep-meta-der">
+                        <div><b>Período:</b> <span id="per">—</span></div>
+                        <div><b>Generado:</b> <span id="gen"></span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="rep-print-barra"></div>
+        </div>
+
+        <div class="rep-main">
+            <h1>Análisis Extraordinario de Daños por Temporada de Lluvias y Huracanes</h1>
+            {% if rep_descripcion %}<p class="rep-desc">{{ rep_descripcion }}</p>{% endif %}
+
+            <form class="filtros" id="filtros" onsubmit="aplicar(event)" autocomplete="off">
+                <label>Desde<input type="date" id="f-desde"></label>
+                <label>Hasta<input type="date" id="f-hasta"></label>
+                <label>Zona
+                    <select id="f-zona"><option value="">Todas</option></select>
+                </label>
+                <label>Estado
+                    <select id="f-est"><option value="">Todos</option></select>
+                </label>
+                <label>Asociado a
+                    <select id="f-asoc">
+                        <option value="">Todos</option>
+                        <option value="COMUN">Común</option>
+                        <option value="MAQUINARIA">Uso de maquinaria</option>
+                        <option value="RIO_ULUA">Río Ulúa</option>
+                    </select>
+                </label>
+                <button class="p" type="submit">Aplicar filtros</button>
+                <button type="button" onclick="limpiar()">Limpiar</button>
+            </form>
+
+            <div class="card tb" id="tabla-wrap">
+                <h3 style="margin:14px 14px 10px; font-size:12px; text-transform:uppercase; letter-spacing:.4px;">
+                    Reportes vinculados a emergencias <span id="cnt" style="font-weight:400; color:var(--mu)"></span>
+                </h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Emergencia</th>
+                            <th>Reporte</th>
+                            <th>Fecha</th>
+                            <th>Zona</th>
+                            <th>Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody"></tbody>
+                </table>
+                <div class="paginacion" id="paginacion">
+                    <div class="pag-info" id="pag-info">Mostrando 0 de 0 reportes</div>
+                    <div class="pag-ctrl" id="pag-ctrl"></div>
+                </div>
+            </div>
+
+            <!-- VENTANA EMERGENTE (MODAL EN PANTALLA / HOJA INDIVIDUAL AL IMPRIMIR) -->
+            <div class="modal-backdrop" id="detalle-modal" role="dialog" aria-modal="true" aria-labelledby="d-cod"
+                 onclick="if(event.target===this)cerrarDetalle()">
+                <div class="modal-dialog" id="detalle-card">
+                    <div class="det-head">
+                        <div>
+                            <h3 id="d-subtitulo">Detalle del reporte seleccionado</h3>
+                            <div class="cd" id="d-cod">—</div>
+                            <div style="margin-top:4px; color:var(--mu); font-size:12.5px" id="d-em-info"></div>
+                        </div>
+                        <div class="modal-acciones no-print">
+                            <span id="d-act-link-wrap"></span>
+                            <button type="button" class="p" onclick="imprimirSeleccionado()">Exportar PDF / Imprimir</button>
+                            <button type="button" class="btn-x" onclick="cerrarDetalle()" aria-label="Cerrar ventana">Cerrar ✕</button>
+                        </div>
+                    </div>
+
+                    <div class="fila" id="d-meta-grid"></div>
+
+                    <div id="bloque-foto">
+                        <div class="k">Evidencia fotográfica</div>
+                        <div class="foto" id="d-foto">Sin fotografía registrada</div>
+                    </div>
+
+                    <div id="bloque-desc" style="margin-top:10px">
+                        <div class="k">Descripción del problema</div>
+                        <div class="desc" id="d-desc">—</div>
+                    </div>
+
+                    <!-- BLOQUE CONDICIONAL: Crecida del Río Ulúa (Emergencias.tipo === 'RIO_ULUA') -->
+                    <div class="cp" id="sec-rio" style="display:none">
+                        <h3>Crecida histórica del Río Ulúa (cota máxima registrada, m)</h3>
+                        <div id="rio"></div>
+                        <div class="tb rio-tabla">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Código</th>
+                                        <th>Fecha de medición</th>
+                                        <th>Inspector</th>
+                                        <th class="n">Cota máx. (m)</th>
+                                        <th class="n">Nivel alerta (m)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="rio-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- BLOQUE CONDICIONAL: Maquinaria desplegada (Emergencias.tipo === 'MAQUINARIA') -->
+                    <div class="cp" id="sec-maq" style="display:none">
+                        <h3>Maquinaria desplegada en la emergencia</h3>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Recurso / Modelo</th>
+                                    <th class="n">Unidades desplegadas</th>
+                                </tr>
+                            </thead>
+                            <tbody id="maq"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="rep-footer">
+            <span>Responsable: <b>Unidad Municipal de Gestión de Riesgos (UMGR)</b></span>
+            <span class="no-print" style="font-size:12px">Seleccione un registro de la tabla para ver e imprimir su reporte individual.</span>
+        </div>
+    </div>
+</div>
+
+<script>
+const DATOS = {{ reportes_datos|tojson }};
+const MAQ_POR_EM = {{ maquinarias_por_em|tojson }};
+const RIO_POR_EM = {{ rio_por_em|tojson }};
+const $ = (id) => document.getElementById(id);
+const POR_PAGINA = 10;
+
+const ETIQ_TIPO = {
+    COMUN: { txt: "Común", cls: "t-comun" },
+    MAQUINARIA: { txt: "Maquinaria", cls: "t-maq" },
+    RIO_ULUA: { txt: "Río Ulúa", cls: "t-rio" },
+};
+
+function esc(txt) {
+    const d = document.createElement("div");
+    d.textContent = txt ?? "";
+    return d.innerHTML;
+}
+
+function norm(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+function fh(s) {
+    if (!s) return "--";
+    const dt = new Date(s);
+    if (Number.isNaN(dt.getTime())) return s;
+    return dt.toLocaleString("es-HN", {
+        day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit", hour12: false,
+    });
+}
+
+function dmy(s) { return s ? s.split("-").reverse().join("/") : ""; }
+
+function claseEstado(e) {
+    const k = norm(e);
+    if (k === "terminado" || k === "registrada" || k === "atendida") return "e-fin";
+    if (k === "en alerta" || k === "emitida" || k === "pendiente") return "e-pen";
+    return "e-pro";
+}
+
+function pintarLineaRio(idContenedor, pts, umbral, codSeleccionado) {
+    if (!pts || !pts.length) {
+        $(idContenedor).innerHTML = '<div class="vacio">Sin registros en dbo.Registro_Rio_Ulua para esta emergencia.</div>';
+        return;
+    }
+    const W = 680, H = 190, pL = 42, pR = 34, pT = 26, pB = 28;
+    const mx = Math.max(...pts.map((q) => q.v), umbral) + 1.5;
+    const x = (i) => (pts.length === 1 ? W / 2 : pL + i * (W - pL - pR) / (pts.length - 1));
+    const y = (v) => (H - pB) - (v / mx) * (H - pT - pB);
+
+    $(idContenedor).innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Gráfico de crecida del Río Ulúa">
+            <line x1="${pL}" x2="${W - pR}" y1="${y(umbral)}" y2="${y(umbral)}" stroke="#E8004B" stroke-width="1.6" stroke-dasharray="5 4"/>
+            <text x="${W - pR}" y="${y(umbral) - 5}" font-size="10" text-anchor="end" fill="#E8004B" font-weight="700">Alerta ${umbral.toFixed(2)} m</text>
+            ${pts.length > 1
+                ? `<polyline fill="none" stroke="#F88331" stroke-width="2.5" points="${pts.map((q, i) => `${x(i)},${y(q.v)}`).join(" ")}"/>`
+                : ""}
+            ${pts.map((q, i) => {
+                const esAlerta = q.v > umbral;
+                const esSel = q.id === codSeleccionado;
+                const col = esAlerta ? "#E8004B" : "#F88331";
+                return `
+                    ${esSel ? `<circle cx="${x(i)}" cy="${y(q.v)}" r="8" fill="none" stroke="#2b1d14" stroke-width="2"/>` : ""}
+                    <circle cx="${x(i)}" cy="${y(q.v)}" r="4.5" fill="${col}"/>
+                    <text x="${x(i)}" y="${y(q.v) - 10}" font-size="10.5" text-anchor="middle" font-weight="700" fill="#2b1d14">${q.v.toFixed(2)}</text>
+                    <text x="${x(i)}" y="${H - 8}" font-size="10.5" text-anchor="middle" fill="#7a6a5e">${esc(q.label)}</text>
+                `;
+            }).join("")}
+        </svg>
+        <div class="leg">
+            <span><span class="dot" style="background:#F88331"></span>Cota normal registrada (m)</span>
+            <span><span class="dot" style="background:#E8004B"></span>Cota sobre nivel de alerta (&gt; ${umbral.toFixed(2)} m)</span>
+            <span><span class="dot" style="background:#2b1d14"></span>Registro seleccionado (${esc(codSeleccionado)})</span>
+        </div>`;
+}
+
+// Poblar selects de Zona y Estado con valores reales de BD
+const zonasUnicas = [...new Set(DATOS.map((d) => d.zona).filter((z) => z && z !== "--"))].sort((a, b) => a.localeCompare(b));
+zonasUnicas.forEach((z) => $("f-zona").insertAdjacentHTML("beforeend", `<option value="${esc(z)}">${esc(z)}</option>`));
+
+const estadosUnicos = [...new Set(DATOS.map((d) => d.estado).filter((e) => e && e !== "--"))];
+estadosUnicos.forEach((e) => $("f-est").insertAdjacentHTML("beforeend", `<option value="${esc(e)}">${esc(e)}</option>`));
+
+$("gen").textContent = fh(new Date());
+
+let PAGINA = 1;
+let FILTRADOS = [];
+let SEL_COD = null;
+
+function seleccionar(codRep) {
+    SEL_COD = codRep;
+    const item = DATOS.find((d) => d.cod_reporte === codRep);
+    document.querySelectorAll("#tbody tr").forEach((tr) => tr.classList.toggle("sel", tr.dataset.cod === codRep));
+    if (!item) { cerrarDetalle(); return; }
+
+    const esRio = item.origen === "RIO_ULUA" || item.tipo_emergencia === "RIO_ULUA";
+    const esMaq = item.tipo_emergencia === "MAQUINARIA";
+    const etiq = ETIQ_TIPO[item.tipo_emergencia] || ETIQ_TIPO.COMUN;
+
+    $("d-subtitulo").textContent = esRio
+        ? "Reporte de monitoreo · Nivel del Río Ulúa"
+        : (esMaq ? "Reporte de emergencia con maquinaria desplegada" : "Reporte de incidencia en emergencia común");
+    $("d-cod").textContent = item.cod_reporte;
+    $("d-em-info").innerHTML = `Emergencia: <b>${esc(item.id_emergencia)}</b> · ${esc(item.nombre_emergencia)} <span class="tipo-pill ${etiq.cls}">${esc(etiq.txt)}</span>`;
+    $("d-act-link-wrap").innerHTML = item.id_actividad
+        ? `<a class="det-link" href="/actividad/${encodeURIComponent(item.id_actividad)}">Ver expediente ${esc(item.id_actividad)}</a>`
+        : "";
+
+    if (esRio) {
+        const cotaTxt = item.cota_max_m !== null ? `${Number(item.cota_max_m).toFixed(2)} m` : "--";
+        const alertaTxt = item.nivel_alerta_m !== null ? `${Number(item.nivel_alerta_m).toFixed(2)} m` : "10.00 m";
+        $("d-meta-grid").innerHTML = `
+            <div><div class="k">Fecha de medición</div><div class="v">${esc(item.fecha_txt)}</div></div>
+            <div><div class="k">Zona vulnerable</div><div class="v">${esc(item.zona)}</div></div>
+            <div><div class="k">Inspector</div><div class="v">${esc(item.inspector)}</div></div>
+            <div><div class="k">Cota máxima registrada</div><div class="v">${esc(cotaTxt)}</div></div>
+            <div><div class="k">Nivel de alerta</div><div class="v">${esc(alertaTxt)}</div></div>
+            <div><div class="k">Estado</div><div class="v"><span class="est ${claseEstado(item.estado)}">${esc(item.estado)}</span></div></div>
+        `;
+    } else {
+        $("d-meta-grid").innerHTML = `
+            <div><div class="k">Fecha y hora</div><div class="v">${esc(item.fecha_txt)}</div></div>
+            <div><div class="k">Zona</div><div class="v">${esc(item.zona)}</div></div>
+            <div><div class="k">Departamento</div><div class="v"><span class="dot" style="background:${esc(item.color)}"></span>${esc(item.departamento)}</div></div>
+            <div><div class="k">Categoría</div><div class="v">${esc(item.categoria)}</div></div>
+            <div><div class="k">Estado</div><div class="v"><span class="est ${claseEstado(item.estado)}">${esc(item.estado)}</span></div></div>
+            <div><div class="k">Inspector</div><div class="v">${esc(item.inspector)}</div></div>
+            <div><div class="k">Referencia</div><div class="v">${esc(item.referencia)}</div></div>
+            <div style="grid-column:span 2"><div class="k">Coordenadas GPS</div><div class="v">${esc(item.gps)}</div></div>
+        `;
+    }
+
+    // Evidencia fotográfica y descripción: solo para incidencias (COMUN / MAQUINARIA), no para Río Ulúa
+    $("bloque-foto").style.display = esRio ? "none" : "";
+    $("bloque-desc").style.display = esRio ? "none" : "";
+    if (!esRio) {
+        $("d-foto").innerHTML = item.foto
+            ? `<img src="${esc(item.foto)}" alt="Evidencia de ${esc(item.cod_reporte)}">`
+            : "Sin fotografía registrada";
+        $("d-desc").textContent = item.descripcion || "--";
+    }
+
+    // Bloques condicionales por tipo de emergencia
+    $("sec-rio").style.display = "none";
+    $("sec-maq").style.display = "none";
+
+    if (esRio) {
+        $("sec-rio").style.display = "";
+        const regRio = RIO_POR_EM[item.id_emergencia] || { umbral: 10.0, puntos: [] };
+        pintarLineaRio("rio", regRio.puntos, regRio.umbral, item.cod_reporte);
+        $("rio-tbody").innerHTML = regRio.puntos.length
+            ? regRio.puntos.map((pt) => `
+                <tr class="${pt.id === item.cod_reporte ? "sel-rio" : ""}">
+                    <td class="cod">${esc(pt.id)}</td>
+                    <td class="fh">${esc(pt.fecha_txt)}</td>
+                    <td>${esc(pt.inspector)}</td>
+                    <td class="n">${pt.v.toFixed(2)} m</td>
+                    <td class="n">${regRio.umbral.toFixed(2)} m</td>
+                </tr>`).join("")
+            : '<tr><td colspan="5" class="vacio">Sin registros históricos.</td></tr>';
+    } else if (esMaq) {
+        $("sec-maq").style.display = "";
+        const listaMaq = MAQ_POR_EM[item.id_emergencia] || [];
+        const total = listaMaq.reduce((s, m) => s + Number(m.unidades || 0), 0);
+        $("maq").innerHTML = listaMaq.length
+            ? listaMaq.map((m) => `<tr><td>${esc(m.modelo)}</td><td class="n">${m.unidades}</td></tr>`).join("")
+              + `<tr class="sec"><td>Total desplegado</td><td class="n">${total}</td></tr>`
+            : '<tr><td colspan="2" class="vacio">No hay maquinaria desplegada registrada para esta emergencia.</td></tr>';
+    }
+
+    $("detalle-modal").classList.add("abierto");
+    $("detalle-card").scrollTop = 0;
+    document.body.style.overflow = "hidden";
+}
+
+function cerrarDetalle() {
+    SEL_COD = null;
+    $("detalle-modal").classList.remove("abierto");
+    document.body.style.overflow = "";
+    document.querySelectorAll("#tbody tr").forEach((tr) => tr.classList.remove("sel"));
+}
+
+function imprimirSeleccionado() {
+    if (!SEL_COD) {
+        alert("Seleccione primero un reporte de la tabla para imprimir su detalle.");
+        return;
+    }
+    window.print();
+}
+
+function irAPagina(p) {
+    const totalPaginas = Math.max(1, Math.ceil(FILTRADOS.length / POR_PAGINA));
+    PAGINA = Math.min(Math.max(1, p), totalPaginas);
+    renderTablaPaginada();
+}
+
+function construirBotonesPaginacion(totalPaginas) {
+    const ctrl = $("pag-ctrl");
+    if (!FILTRADOS.length) { ctrl.innerHTML = ""; return; }
+    const paginas = [];
+    if (totalPaginas <= 7) {
+        for (let i = 1; i <= totalPaginas; i++) paginas.push(i);
+    } else {
+        paginas.push(1);
+        if (PAGINA > 3) paginas.push("...");
+        const ini = Math.max(2, PAGINA - 1);
+        const fin = Math.min(totalPaginas - 1, PAGINA + 1);
+        for (let i = ini; i <= fin; i++) paginas.push(i);
+        if (PAGINA < totalPaginas - 2) paginas.push("...");
+        paginas.push(totalPaginas);
+    }
+    ctrl.innerHTML = `
+        <button type="button" class="pag-btn" ${PAGINA === 1 ? "disabled" : ""} onclick="irAPagina(${PAGINA - 1})">← Anterior</button>
+        ${paginas.map((p) => p === "..."
+            ? '<span class="pag-sep">…</span>'
+            : `<button type="button" class="pag-btn ${p === PAGINA ? "act" : ""}" onclick="irAPagina(${p})">${p}</button>`
+        ).join("")}
+        <button type="button" class="pag-btn" ${PAGINA === totalPaginas ? "disabled" : ""} onclick="irAPagina(${PAGINA + 1})">Siguiente →</button>
+    `;
+}
+
+function renderTablaPaginada() {
+    const total = FILTRADOS.length;
+    const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+    if (PAGINA > totalPaginas) PAGINA = totalPaginas;
+    const inicio = (PAGINA - 1) * POR_PAGINA;
+    const fin = Math.min(inicio + POR_PAGINA, total);
+    const tramo = FILTRADOS.slice(inicio, fin);
+
+    $("tbody").innerHTML = tramo.length
+        ? tramo.map((d) => {
+            const et = ETIQ_TIPO[d.tipo_emergencia] || ETIQ_TIPO.COMUN;
+            return `
+                <tr data-cod="${esc(d.cod_reporte)}" class="${d.cod_reporte === SEL_COD ? "sel" : ""}" onclick="seleccionar('${esc(d.cod_reporte)}')">
+                    <td class="cod">
+                        ${esc(d.id_emergencia)}
+                        <span class="tipo-pill ${et.cls}">${esc(et.txt)}</span>
+                        <span class="em-sub">${esc(d.nombre_emergencia)}</span>
+                    </td>
+                    <td><b>${esc(d.cod_reporte)}</b></td>
+                    <td class="fh">${esc(d.fecha_txt)}</td>
+                    <td>${esc(d.zona)}</td>
+                    <td><span class="est ${claseEstado(d.estado)}">${esc(d.estado)}</span></td>
+                </tr>`;
+        }).join("")
+        : '<tr><td colspan="5" class="vacio">No hay reportes de emergencias con esos criterios.</td></tr>';
+
+    $("cnt").textContent = total ? `· ${total} registro${total === 1 ? "" : "s"}` : "· 0 registros";
+    $("pag-info").innerHTML = total
+        ? `Mostrando <b>${inicio + 1}–${fin}</b> de <b>${total}</b> reportes · Página <b>${PAGINA}</b> de <b>${totalPaginas}</b>`
+        : "Mostrando 0 de 0 reportes";
+    construirBotonesPaginacion(totalPaginas);
+}
+
+function actualizarPeriodo(desde, hasta) {
+    if (desde || hasta) {
+        $("per").textContent = (desde && hasta)
+            ? `${dmy(desde)} – ${dmy(hasta)}`
+            : (desde ? `Desde ${dmy(desde)}` : `Hasta ${dmy(hasta)}`);
+    } else if (DATOS.length) {
+        const fechas = DATOS.map((d) => (d.fecha || "").slice(0, 10)).filter(Boolean).sort();
+        $("per").textContent = fechas.length ? `${dmy(fechas[0])} – ${dmy(fechas[fechas.length - 1])}` : "Todos";
+    } else {
+        $("per").textContent = "Sin registros";
+    }
+}
+
+function aplicar(e) {
+    if (e) e.preventDefault();
+    PAGINA = 1;
+    const z = norm($("f-zona").value);
+    const es = norm($("f-est").value);
+    const asoc = $("f-asoc").value;
+    const desde = $("f-desde").value;
+    const hasta = $("f-hasta").value;
+
+    FILTRADOS = DATOS.filter((d) => {
+        const f = (d.fecha || "").slice(0, 10);
+        return (!z || norm(d.zona) === z)
+            && (!es || norm(d.estado) === es)
+            && (!asoc || d.tipo_emergencia === asoc)
+            && (!desde || (f && f >= desde))
+            && (!hasta || (f && f <= hasta));
+    }).sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
+
+    renderTablaPaginada();
+    actualizarPeriodo(desde, hasta);
+
+    if (SEL_COD && !FILTRADOS.some((d) => d.cod_reporte === SEL_COD)) {
+        cerrarDetalle();
+    }
+}
+
+function limpiar() {
+    $("filtros").reset();
+    cerrarDetalle();
+    aplicar();
+}
+
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $("detalle-modal").classList.contains("abierto")) {
+        cerrarDetalle();
+    }
+});
+
+aplicar();
+</script>
+{% endblock %}

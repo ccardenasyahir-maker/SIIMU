@@ -387,7 +387,7 @@ CREATE TABLE Auditorias (
     CONSTRAINT fk_auditorias_inspector
         FOREIGN KEY (id_inspector) REFERENCES Usuarios (id)
 );
-
+select * from Departamentos
 
 CREATE TABLE Auditorias_Fotos (
     id VARCHAR(30) PRIMARY KEY, -- ej. AFT-2026-000001
@@ -441,7 +441,35 @@ CREATE TABLE Ahorro_Reprocesos_Movimientos (
     CONSTRAINT fk_ahorro_mov_config
         FOREIGN KEY (id_config) REFERENCES Ahorro_Reprocesos_Config (id)
 );
+-- 1. Valor base / plano (Estimado)
+INSERT INTO Ahorro_Reprocesos_Config (
+    id,
+    anio,
+    gasto_cuadrillas_base,
+    perdida_reproceso_base,
+    porcentaje_reduccion_obj,
+    costo_sistema_anual
+)
+VALUES (
+    'ARP-2026-000001',
+    2026,
+    3000000.00,
+    600000.00,
+    40.00,
+    72000.00
+);
 
+-- 2. Movimientos que se van sumando al real
+INSERT INTO Ahorro_Reprocesos_Movimientos (
+    id,
+    id_config,
+    concepto,
+    gasto_cuadrillas_ahora,
+    perdida_reproceso_ahora
+)
+VALUES
+    ('ARM-2026-000001', 'ARP-2026-000001', 'Ajuste salarios y combustibles', 15400.00, 0.00),
+    ('ARM-2026-000002', 'ARP-2026-000001', 'Reprocesos adicionales registrados', 0.00, 24000.00);
 
 CREATE TABLE Asignar_rutas (
     id VARCHAR(30) PRIMARY KEY,              -- ej. RUT-2026-000001

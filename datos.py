@@ -23,7 +23,7 @@ import db
 # ---------------------------------------------------------------------------
 DEPARTAMENTOS = {
     "Ordenamiento Territorial": {
-        "color": "#5B7CFA",  # Azul
+        "color": "#F88331",  # Naranja
         "problemas": ["Construcción sin permiso", "Invasión de espacio público", "Lote baldío"],
     },
     "Justicia": {
@@ -83,6 +83,17 @@ ROLES_USUARIO_OPCIONES = [
     "Jefe Unidad Ambiental",
     "Jefe Gerencia de Proyectos",
 ]
+
+MAPA_ROL_DEPARTAMENTO = {
+    "Administrador": "Administracion",
+    "Inspector": "Inspectores",
+    "Jefe Ordenamiento Territorial": "Ordenamiento Territorial",
+    "Jefe Justicia": "Justicia",
+    "Jefe Obras Públicas": "Obras Públicas",
+    "Jefe Aseo Urbano": "Aseo Urbano",
+    "Jefe Unidad Ambiental": "Unidad Ambiental",
+    "Jefe Gerencia de Proyectos": "Gerencia de Proyectos",
+}
 
 TABLAS_PREFIJOS = {
     "Usuarios": "USR",
@@ -538,9 +549,10 @@ def crear_usuario_con_credenciales(rol, nombre, apellido, correo, id_departament
     if err:
         errores.append(err)
 
+    depto_esperado_nombre = MAPA_ROL_DEPARTAMENTO.get(rol_limpio)
     depto_id_limpio = (id_departamento or "").strip()
-    if not depto_id_limpio:
-        errores.append("Seleccione un departamento.")
+    if not depto_esperado_nombre and not depto_id_limpio:
+        errores.append("Seleccione un rol para asignar su departamento.")
 
     usuario_ok, err = validar_nombre_usuario(usuario)
     if err:
@@ -559,10 +571,21 @@ def crear_usuario_con_credenciales(rol, nombre, apellido, correo, id_departament
         with db.conexion() as conn:
             cur = conn.cursor()
 
-            cur.execute("SELECT id, Nombre FROM dbo.Departamentos WHERE id = ?", (depto_id_limpio,))
-            depto_fila = cur.fetchone()
+            # El departamento se deriva siempre del rol seleccionado (no manipulable)
+            depto_fila = None
+            if depto_esperado_nombre:
+                cur.execute("SELECT id, Nombre FROM dbo.Departamentos ORDER BY id")
+                esperado_norm = _normalizar_texto(depto_esperado_nombre)
+                for df in cur.fetchall():
+                    if _normalizar_texto(df[1]) == esperado_norm:
+                        depto_fila = df
+                        depto_id_limpio = str(df[0]).strip()
+                        break
+            if not depto_fila and depto_id_limpio:
+                cur.execute("SELECT id, Nombre FROM dbo.Departamentos WHERE id = ?", (depto_id_limpio,))
+                depto_fila = cur.fetchone()
             if not depto_fila:
-                return None, ["El departamento seleccionado no existe en la base de datos."]
+                return None, ["El departamento correspondiente al rol no existe en la base de datos."]
 
             cur.execute("SELECT 1 FROM dbo.Credenciales WHERE LOWER(Usuario) = ?", (usuario_ok,))
             if cur.fetchone():
@@ -1391,16 +1414,12 @@ def crear_denuncia_bd(
 ):
     """
     Crea en una transacción atómica:
-    1) dbo.Actividad (ACT-2026-000XXX, fecha_creacion=fecha, estado='Emitida')
+    1) dbo.Actividad (ACT-2026-000XXX, fecha_creacion=ahora, estado='Emitida')
     2) dbo.Denuncias (DEN-2026-000XXX, id_actividad=ACT-..., Estado='Emitida')
+    La fecha siempre se captura automáticamente del servidor al momento de crear el registro.
     """
     errores = []
-
-    fecha_dt, err = _parsear_fecha_hora(fecha_txt, "fecha", obligatorio=True)
-    if err:
-        errores.append(err)
-    elif fecha_dt < datetime.now().replace(second=0, microsecond=0) - timedelta(minutes=5):
-        errores.append("La fecha de la denuncia no puede ser una fecha u hora pasada.")
+    fecha_dt = datetime.now()
 
     cat_id = (id_categoria or "").strip()
     if not cat_id:
@@ -1679,9 +1698,29 @@ def obtener_actividad_completa_bd(id_actividad):
                     "referencia": (r[12] or "").strip() if r[12] else "-",
                     "descripcion": (r[13] or "").strip() if r[13] else "",
                     "estado": (r[14] or "").strip(),
+                    "inspector_asignado_id": None,
                 }
                 for r in cur.fetchall()
             ]
+
+            if denuncias:
+                cur.execute(
+                    """
+                    SELECT ar.id_denuncia, ar.id_inspector
+                    FROM dbo.Asignar_rutas AS ar
+                    INNER JOIN dbo.Denuncias AS dn ON dn.id = ar.id_denuncia
+                    WHERE dn.id_actividad = ?
+                    ORDER BY ar.fecha_asignacion DESC, ar.id DESC
+                    """,
+                    (act_id,),
+                )
+                asignado_por_den = {}
+                for f_did, f_iid in cur.fetchall():
+                    key = str(f_did).strip()
+                    if key not in asignado_por_den and f_iid:
+                        asignado_por_den[key] = str(f_iid).strip()
+                for d_item in denuncias:
+                    d_item["inspector_asignado_id"] = asignado_por_den.get(d_item["id"])
 
             cur.execute(
                 """
@@ -3616,6 +3655,1157 @@ def actualizar_tiempos_respuesta_bd(tiempos_por_id):
         return None, ["No se pudieron actualizar los tiempos de respuesta por una restricción de la base de datos."]
     except pyodbc.Error as exc:
         raise db.ErrorConexionBD(f"Error al actualizar tiempos de respuesta en BD: {exc}") from exc
+
+
+def listar_reporte1_incidencias_bd():
+    """
+    Devuelve todos los registros de dbo.Incidencias con sus joins a Usuarios,
+    Categorias, Departamentos, Zonas, Emergencias y fotos de dbo.Incidencias_Fotos
+    para el Reporte #1 (Bitácora Individual de Inspección de Campo).
+    """
+    consulta = """
+        SELECT
+            i.id,
+            i.id_actividad,
+            i.fecha,
+            LTRIM(RTRIM(CONCAT(u.Nombre, ' ', u.Apellido))) AS inspector,
+            cat.Nombre AS categoria,
+            cat.Prioridad AS prioridad,
+            d.Nombre AS departamento,
+            d.Codigod_de_color AS color,
+            COALESCE(z.Nombre, 'Sin zona') AS zona,
+            em.nombre_evento AS emergencia,
+            i.Latitud,
+            i.Longitud,
+            i.Referencia,
+            i.[Descripción],
+            i.Estado
+        FROM dbo.Incidencias AS i
+        INNER JOIN dbo.Usuarios AS u ON u.id = i.id_inspector
+        INNER JOIN dbo.Categorias AS cat ON cat.id = i.id_categoria
+        INNER JOIN dbo.Departamentos AS d ON d.id = cat.id_Departamento
+        LEFT JOIN dbo.Zonas AS z ON z.id = i.id_zona
+        LEFT JOIN dbo.Emergencias AS em ON em.id = i.id_emergencia
+        ORDER BY i.fecha DESC, i.id DESC
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta)
+            filas = cur.fetchall()
+
+            fotos_por_inc = {}
+            if filas:
+                cur.execute(
+                    """
+                    SELECT id_incidencia, ruta_archivo
+                    FROM dbo.Incidencias_Fotos
+                    ORDER BY id
+                    """
+                )
+                for fid_inc, ruta_arch in cur.fetchall():
+                    key = str(fid_inc).strip()
+                    ruta_limpia = (ruta_arch or "").strip().lstrip("/")
+                    if ruta_limpia:
+                        fotos_por_inc.setdefault(key, []).append(f"/static/{ruta_limpia}")
+
+            resultado = []
+            for r in filas:
+                inc_id = str(r[0]).strip()
+                f_val = r[2]
+                fecha_iso = (
+                    f_val.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(f_val, datetime)
+                    else str(f_val or "")[:19]
+                )
+                fotos = fotos_por_inc.get(inc_id, [])
+                resultado.append({
+                    "id": inc_id,
+                    "id_actividad": str(r[1]).strip(),
+                    "fecha": fecha_iso,
+                    "fecha_txt": _formatear_dt_vista(f_val),
+                    "inspector": (r[3] or "").strip() or "Sin asignar",
+                    "categoria": (r[4] or "").strip(),
+                    "prioridad": (r[5] or "").strip(),
+                    "departamento": (r[6] or "").strip(),
+                    "color": (r[7] or "#F88331").strip(),
+                    "zona": (r[8] or "Sin zona").strip(),
+                    "emergencia": (r[9] or "").strip() if r[9] else "",
+                    "lat": float(r[10]) if r[10] is not None else None,
+                    "lng": float(r[11]) if r[11] is not None else None,
+                    "referencia": (r[12] or "").strip() if r[12] else "",
+                    "descripcion": (r[13] or "").strip() if r[13] else "",
+                    "estado": (r[14] or "").strip(),
+                    "foto": fotos[0] if fotos else "",
+                    "fotos": fotos,
+                })
+            return resultado
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar incidencias para Reporte 1: {exc}") from exc
+
+
+def listar_reporte2_ordenes_bd():
+    """
+    Devuelve todas las órdenes de trabajo (dbo.Orden_trabajo) con sus joins
+    relacionales a Usuarios (jefe/encargado), Cuadrillas, Incidencias/Denuncias,
+    Categorias, Departamentos, Zonas y materiales de dbo.Materiales_Usados + Inventario
+    para el Reporte #2 (Orden de Trabajo y Asignación de Cuadrilla).
+    """
+    consulta = """
+        SELECT
+            ot.id,
+            ot.id_actividad,
+            ot.fecha,
+            LTRIM(RTRIM(CONCAT(u.Nombre, ' ', u.Apellido))) AS jefe,
+            c.Nombre AS cuadrilla,
+            ot.Instrucciones,
+            ot.[Descripción] AS descripcion_orden,
+            ot.Estado,
+            inc.id AS id_incidencia,
+            cat.Nombre AS categoria,
+            cat.Prioridad AS prioridad,
+            d.Nombre AS departamento,
+            d.Codigod_de_color AS color,
+            COALESCE(z.Nombre, 'Sin zona') AS zona,
+            COALESCE(inc.Latitud, den.Latitud) AS lat,
+            COALESCE(inc.Longitud, den.Longitud) AS lng,
+            COALESCE(inc.Referencia, den.Referencia, '') AS referencia,
+            COALESCE(inc.[Descripción], den.[Descripción], '') AS problema_incidencia
+        FROM dbo.Orden_trabajo AS ot
+        INNER JOIN dbo.Usuarios AS u ON u.id = ot.id_encargado
+        INNER JOIN dbo.Cuadrillas AS c ON c.id = ot.id_cuadrilla
+        OUTER APPLY (
+            SELECT TOP 1 * FROM dbo.Incidencias i WHERE i.id_actividad = ot.id_actividad ORDER BY i.fecha DESC, i.id DESC
+        ) AS inc
+        OUTER APPLY (
+            SELECT TOP 1 * FROM dbo.Denuncias dn WHERE dn.id_actividad = ot.id_actividad ORDER BY dn.fecha DESC, dn.id DESC
+        ) AS den
+        LEFT JOIN dbo.Categorias AS cat ON cat.id = COALESCE(inc.id_categoria, den.id_categoria)
+        LEFT JOIN dbo.Departamentos AS d ON d.id = COALESCE(cat.id_Departamento, u.id_Departamento)
+        LEFT JOIN dbo.Zonas AS z ON z.id = COALESCE(inc.id_zona, den.id_zona)
+        ORDER BY ot.fecha DESC, ot.id DESC
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta)
+            filas = cur.fetchall()
+
+            mats_por_orden = {}
+            if filas:
+                cur.execute(
+                    """
+                    SELECT mu.id_orden, inv.Nombre, inv.Presentacion_cantidad, inv.Unidad_medida, mu.cantidad
+                    FROM dbo.Materiales_Usados AS mu
+                    INNER JOIN dbo.Inventario AS inv ON inv.id = mu.id_inventario
+                    ORDER BY mu.id
+                    """
+                )
+                for mr in cur.fetchall():
+                    oid = str(mr[0]).strip()
+                    pres = Decimal(str(mr[2]))
+                    cant = Decimal(str(mr[4]))
+                    total = (pres * cant).quantize(Decimal("0.01"))
+                    mats_por_orden.setdefault(oid, []).append({
+                        "nombre": (mr[1] or "").strip(),
+                        "presentacion": float(pres),
+                        "unidad": (mr[3] or "").strip(),
+                        "cantidad": int(cant) if cant == int(cant) else float(cant),
+                        "total": float(total),
+                    })
+
+            resultado = []
+            for r in filas:
+                oid = str(r[0]).strip()
+                f_val = r[2]
+                fecha_iso = (
+                    f_val.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(f_val, datetime)
+                    else str(f_val or "")[:19]
+                )
+                resultado.append({
+                    "id": oid,
+                    "id_actividad": str(r[1]).strip(),
+                    "fecha": fecha_iso,
+                    "fecha_txt": _formatear_dt_vista(f_val),
+                    "jefe": (r[3] or "").strip() or "Sin asignar",
+                    "cuadrilla": (r[4] or "").strip(),
+                    "instrucciones": (r[5] or "").strip() if r[5] else "",
+                    "descripcion": (r[6] or "").strip() if r[6] else "",
+                    "estado": (r[7] or "").strip(),
+                    "id_incidencia": str(r[8]).strip() if r[8] else "",
+                    "categoria": (r[9] or "").strip() if r[9] else "Sin categoría",
+                    "prioridad": (r[10] or "").strip() if r[10] else "-",
+                    "departamento": (r[11] or "Sin departamento").strip(),
+                    "color": (r[12] or "#F88331").strip(),
+                    "zona": (r[13] or "Sin zona").strip(),
+                    "lat": float(r[14]) if r[14] is not None else None,
+                    "lng": float(r[15]) if r[15] is not None else None,
+                    "referencia": (r[16] or "").strip() if r[16] else "",
+                    "problema": (r[17] or "").strip() if r[17] else "",
+                    "materiales": mats_por_orden.get(oid, []),
+                })
+            return resultado
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar órdenes para Reporte 2: {exc}") from exc
+
+
+def listar_reporte3_auditorias_bd():
+    """
+    Devuelve todas las auditorías (dbo.Auditorias) con joins relacionales a
+    Actividad (fecha de inicio), Usuarios (inspector verificador), Incidencias,
+    Orden_trabajo, Cuadrillas, Categorias, Departamentos y las primeras fotos de
+    Incidencias_Fotos (antes) y Auditorias_Fotos (después) para el Reporte #3.
+    """
+    consulta = """
+        SELECT
+            au.id,
+            au.fecha AS fecha_final,
+            au.id_actividad,
+            a.fecha_creacion AS fecha_inicio,
+            LTRIM(RTRIM(CONCAT(u.Nombre, ' ', u.Apellido))) AS auditor,
+            au.Estado,
+            au.[Observación] AS observacion,
+            inc.id AS id_incidencia,
+            inc.fecha AS fecha_incidencia,
+            ot.id AS id_orden,
+            c.Nombre AS cuadrilla,
+            COALESCE(ot.Instrucciones, ot.[Descripción], '') AS trabajo,
+            d.Nombre AS departamento,
+            d.Codigod_de_color AS color
+        FROM dbo.Auditorias AS au
+        INNER JOIN dbo.Actividad AS a ON a.id = au.id_actividad
+        INNER JOIN dbo.Usuarios AS u ON u.id = au.id_inspector
+        OUTER APPLY (
+            SELECT TOP 1 * FROM dbo.Incidencias i WHERE i.id_actividad = au.id_actividad ORDER BY i.fecha DESC, i.id DESC
+        ) AS inc
+        OUTER APPLY (
+            SELECT TOP 1 * FROM dbo.Denuncias dn WHERE dn.id_actividad = au.id_actividad ORDER BY dn.fecha DESC, dn.id DESC
+        ) AS den
+        OUTER APPLY (
+            SELECT TOP 1 * FROM dbo.Orden_trabajo o WHERE o.id_actividad = au.id_actividad ORDER BY o.fecha DESC, o.id DESC
+        ) AS ot
+        LEFT JOIN dbo.Cuadrillas AS c ON c.id = ot.id_cuadrilla
+        LEFT JOIN dbo.Categorias AS cat ON cat.id = COALESCE(inc.id_categoria, den.id_categoria)
+        LEFT JOIN dbo.Departamentos AS d ON d.id = cat.id_Departamento
+        ORDER BY au.fecha DESC, au.id DESC
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta)
+            filas = cur.fetchall()
+
+            fotos_antes_por_act = {}
+            fotos_despues_por_aud = {}
+            if filas:
+                cur.execute(
+                    """
+                    SELECT i.id_actividad, f.ruta_archivo
+                    FROM dbo.Incidencias_Fotos AS f
+                    INNER JOIN dbo.Incidencias AS i ON i.id = f.id_incidencia
+                    ORDER BY f.id
+                    """
+                )
+                for aid_f, ruta_arch in cur.fetchall():
+                    key = str(aid_f).strip()
+                    ruta_limpia = (ruta_arch or "").strip().lstrip("/")
+                    if ruta_limpia and key not in fotos_antes_por_act:
+                        fotos_antes_por_act[key] = f"/static/{ruta_limpia}"
+
+                cur.execute(
+                    """
+                    SELECT id_auditoria, ruta_archivo
+                    FROM dbo.Auditorias_Fotos
+                    ORDER BY id
+                    """
+                )
+                for auid_f, ruta_arch in cur.fetchall():
+                    key = str(auid_f).strip()
+                    ruta_limpia = (ruta_arch or "").strip().lstrip("/")
+                    if ruta_limpia and key not in fotos_despues_por_aud:
+                        fotos_despues_por_aud[key] = f"/static/{ruta_limpia}"
+
+            resultado = []
+            for r in filas:
+                auid = str(r[0]).strip()
+                aid = str(r[2]).strip()
+                f_fin = r[1]
+                f_ini = r[3]
+                f_inc = r[8]
+                fecha_fin_iso = (
+                    f_fin.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(f_fin, datetime)
+                    else str(f_fin or "")[:19]
+                )
+                resultado.append({
+                    "id": auid,
+                    "fecha": fecha_fin_iso,
+                    "fecha_final_txt": _formatear_dt_vista(f_fin),
+                    "id_actividad": aid,
+                    "fecha_inicio_txt": _formatear_dt_vista(f_ini),
+                    "auditor": (r[4] or "").strip() or "--",
+                    "estado": (r[5] or "").strip() or "--",
+                    "observacion": (r[6] or "").strip() if r[6] else "--",
+                    "id_incidencia": str(r[7]).strip() if r[7] else "--",
+                    "fecha_incidencia_txt": _formatear_dt_vista(f_inc) if f_inc else _formatear_dt_vista(f_ini),
+                    "id_orden": str(r[9]).strip() if r[9] else "--",
+                    "cuadrilla": (r[10] or "").strip() if r[10] else "--",
+                    "trabajo": (r[11] or "").strip() if r[11] else "--",
+                    "departamento": (r[12] or "Sin departamento").strip(),
+                    "color": (r[13] or "#F88331").strip(),
+                    "foto_antes": fotos_antes_por_act.get(aid, ""),
+                    "foto_despues": fotos_despues_por_aud.get(auid, ""),
+                })
+            return resultado
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar auditorías para Reporte 3: {exc}") from exc
+
+
+def listar_reporte4_denuncias_bd():
+    """
+    Devuelve todas las denuncias (dbo.Denuncias) con joins relacionales a
+    Categorias, Departamentos, Zonas, Asignar_rutas (fecha asignación / inspector),
+    Incidencias y Auditorias para el Reporte #4.
+    Regla de nulos: ciudadano NULL -> 'Anónimo'; cualquier otro dato NULL -> '--'.
+    """
+    consulta = """
+        SELECT
+            dn.id,
+            dn.fecha,
+            dn.id_actividad,
+            dn.Nombre_denunciante,
+            dn.Contacto,
+            cat.Nombre AS categoria,
+            cat.Prioridad AS prioridad,
+            d.Nombre AS departamento,
+            d.Codigod_de_color AS color,
+            z.Nombre AS zona,
+            dn.Latitud,
+            dn.Longitud,
+            dn.Referencia,
+            dn.[Descripción],
+            dn.Estado,
+            rt.fecha_asignacion,
+            LTRIM(RTRIM(CONCAT(COALESCE(ui.Nombre, ''), ' ', COALESCE(ui.Apellido, '')))) AS inspector_ruta,
+            inc.fecha AS fecha_inspeccion,
+            au.fecha AS fecha_cierre
+        FROM dbo.Denuncias AS dn
+        INNER JOIN dbo.Categorias AS cat ON cat.id = dn.id_categoria
+        INNER JOIN dbo.Departamentos AS d ON d.id = dn.id_departamento
+        LEFT JOIN dbo.Zonas AS z ON z.id = dn.id_zona
+        OUTER APPLY (
+            SELECT TOP 1 r.fecha_asignacion, r.id_inspector
+            FROM dbo.Asignar_rutas AS r
+            WHERE r.id_denuncia = dn.id
+            ORDER BY r.fecha_asignacion DESC, r.id DESC
+        ) AS rt
+        LEFT JOIN dbo.Usuarios AS ui ON ui.id = rt.id_inspector
+        OUTER APPLY (
+            SELECT TOP 1 i.fecha
+            FROM dbo.Incidencias AS i
+            WHERE i.id_actividad = dn.id_actividad
+            ORDER BY i.fecha DESC, i.id DESC
+        ) AS inc
+        OUTER APPLY (
+            SELECT TOP 1 a.fecha
+            FROM dbo.Auditorias AS a
+            WHERE a.id_actividad = dn.id_actividad AND LOWER(a.Estado) = 'terminado'
+            ORDER BY a.fecha DESC, a.id DESC
+        ) AS au
+        ORDER BY dn.fecha DESC, dn.id DESC
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta)
+            resultado = []
+            for r in cur.fetchall():
+                f_rec = r[1]
+                f_asig = r[15]
+                f_insp = r[17]
+                f_cierre = r[18]
+                fecha_iso = (
+                    f_rec.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(f_rec, datetime)
+                    else str(f_rec or "")[:19]
+                )
+                fecha_cierre_iso = (
+                    f_cierre.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(f_cierre, datetime)
+                    else ""
+                )
+                ciudadano = (r[3] or "").strip() if r[3] else "Anónimo"
+                contacto = (r[4] or "").strip() if r[4] else "--"
+                referencia = (r[12] or "").strip() if r[12] else "--"
+                descripcion = (r[13] or "").strip() if r[13] else "--"
+                zona = (r[9] or "").strip() if r[9] else "--"
+                insp_ruta = (r[16] or "").strip() if r[16] else "--"
+                resultado.append({
+                    "id": str(r[0]).strip(),
+                    "fecha": fecha_iso,
+                    "fecha_txt": _formatear_dt_vista(f_rec) if f_rec else "--",
+                    "id_actividad": str(r[2]).strip() if r[2] else "--",
+                    "ciudadano": ciudadano,
+                    "contacto": contacto,
+                    "categoria": (r[5] or "").strip() if r[5] else "--",
+                    "prioridad": (r[6] or "").strip() if r[6] else "--",
+                    "departamento": (r[7] or "").strip() if r[7] else "--",
+                    "color": (r[8] or "#F88331").strip(),
+                    "zona": zona,
+                    "lat": float(r[10]) if r[10] is not None else None,
+                    "lng": float(r[11]) if r[11] is not None else None,
+                    "referencia": referencia,
+                    "descripcion": descripcion,
+                    "estado": (r[14] or "").strip() if r[14] else "--",
+                    "fecha_asignacion_txt": _formatear_dt_vista(f_asig) if f_asig else "--",
+                    "inspector": insp_ruta,
+                    "fecha_inspeccion_txt": _formatear_dt_vista(f_insp) if f_insp else "--",
+                    "fecha_cierre": fecha_cierre_iso,
+                    "fecha_cierre_txt": _formatear_dt_vista(f_cierre) if f_cierre else "--",
+                })
+            return resultado
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar denuncias para Reporte 4: {exc}") from exc
+
+
+def listar_reporte5_actividades_bd():
+    """
+    Devuelve todas las actividades (dbo.Actividad) con su fecha de creación,
+    estado y departamento (resuelto relacionalmente vía Incidencias/Denuncias
+    -> Categorias -> Departamentos) más el catálogo de departamentos operativos
+    para el Reporte #5 (Resumen Ejecutivo de Incidencias por Código de Color).
+    """
+    consulta_act = """
+        SELECT
+            a.id,
+            a.fecha_creacion,
+            a.estado,
+            d.id AS depto_id,
+            d.Nombre AS departamento,
+            d.Codigod_de_color AS color
+        FROM dbo.Actividad AS a
+        OUTER APPLY (
+            SELECT TOP 1 i.id_categoria
+            FROM dbo.Incidencias AS i
+            WHERE i.id_actividad = a.id
+            ORDER BY i.fecha DESC, i.id DESC
+        ) AS inc
+        OUTER APPLY (
+            SELECT TOP 1 dn.id_categoria
+            FROM dbo.Denuncias AS dn
+            WHERE dn.id_actividad = a.id
+            ORDER BY dn.fecha DESC, dn.id DESC
+        ) AS den
+        INNER JOIN dbo.Categorias AS cat ON cat.id = COALESCE(inc.id_categoria, den.id_categoria)
+        INNER JOIN dbo.Departamentos AS d ON d.id = cat.id_Departamento
+        ORDER BY a.fecha_creacion DESC, a.id DESC
+    """
+    consulta_deptos = """
+        SELECT id, Nombre, Codigod_de_color
+        FROM dbo.Departamentos
+        ORDER BY id
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta_act)
+            actividades = []
+            for r in cur.fetchall():
+                fc = r[1]
+                fecha_iso = (
+                    fc.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(fc, datetime)
+                    else str(fc or "")[:19]
+                )
+                actividades.append({
+                    "id": str(r[0]).strip(),
+                    "fecha": fecha_iso,
+                    "estado": (r[2] or "").strip(),
+                    "depto_id": str(r[3]).strip(),
+                    "departamento": (r[4] or "").strip(),
+                    "color": (r[5] or "#F88331").strip(),
+                })
+
+            cur.execute(consulta_deptos)
+            deptos_operativos = []
+            excluidos = {"administracion", "inspectores"}
+            for dr in cur.fetchall():
+                nom = (dr[1] or "").strip()
+                if _normalizar_texto(nom) in excluidos:
+                    continue
+                deptos_operativos.append({
+                    "id": str(dr[0]).strip(),
+                    "nombre": nom,
+                    "color": (dr[2] or "#F88331").strip(),
+                })
+            return actividades, deptos_operativos
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar actividades para Reporte 5: {exc}") from exc
+
+
+def listar_reporte6_tiempos_bd():
+    """
+    Devuelve la línea base histórica (dbo.Respuesta_Viejo) por departamento y el
+    detalle de actividades terminadas (con auditoría en estado 'Terminado') con
+    su duración real en horas para el Reporte #6 (Indicador de Tiempos de Respuesta).
+    """
+    consulta_base = """
+        SELECT rv.id, rv.id_departamento, d.Nombre, d.Codigod_de_color, rv.tiempo_respuesta_horas
+        FROM dbo.Respuesta_Viejo AS rv
+        INNER JOIN dbo.Departamentos AS d ON d.id = rv.id_departamento
+        ORDER BY rv.id
+    """
+    consulta_terminadas = """
+        SELECT
+            a.id,
+            a.fecha_creacion,
+            au.fecha_fin,
+            COALESCE(ci.id_Departamento, cd.id_Departamento) AS depto_id,
+            d.Nombre AS departamento,
+            d.Codigod_de_color AS color
+        FROM dbo.Actividad AS a
+        INNER JOIN (
+            SELECT id_actividad, MAX(fecha) AS fecha_fin
+            FROM dbo.Auditorias
+            WHERE LOWER(Estado) = 'terminado'
+            GROUP BY id_actividad
+        ) AS au ON au.id_actividad = a.id
+        OUTER APPLY (
+            SELECT TOP 1 c.id_Departamento
+            FROM dbo.Incidencias AS i
+            INNER JOIN dbo.Categorias AS c ON c.id = i.id_categoria
+            WHERE i.id_actividad = a.id
+            ORDER BY i.fecha DESC, i.id DESC
+        ) AS ci
+        OUTER APPLY (
+            SELECT TOP 1 c.id_Departamento
+            FROM dbo.Denuncias AS dn
+            INNER JOIN dbo.Categorias AS c ON c.id = dn.id_categoria
+            WHERE dn.id_actividad = a.id
+            ORDER BY dn.fecha DESC, dn.id DESC
+        ) AS cd
+        LEFT JOIN dbo.Departamentos AS d ON d.id = COALESCE(ci.id_Departamento, cd.id_Departamento)
+        WHERE LOWER(a.estado) = 'terminado'
+        ORDER BY a.fecha_creacion DESC, a.id DESC
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta_base)
+            lineas_base = []
+            for r in cur.fetchall():
+                lineas_base.append({
+                    "id": str(r[0]).strip(),
+                    "depto_id": str(r[1]).strip(),
+                    "departamento": (r[2] or "").strip(),
+                    "color": (r[3] or "#F88331").strip(),
+                    "tiempo_viejo_horas": round(float(r[4] or 0), 2),
+                })
+
+            cur.execute(consulta_terminadas)
+            actividades = []
+            for r in cur.fetchall():
+                f_ini = r[1]
+                f_fin = r[2]
+                if isinstance(f_ini, datetime) and isinstance(f_fin, datetime):
+                    horas = max(0.0, (f_fin - f_ini).total_seconds() / 3600.0)
+                else:
+                    horas = 0.0
+                fecha_iso = (
+                    f_ini.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(f_ini, datetime)
+                    else str(f_ini or "")[:19]
+                )
+                fecha_fin_iso = (
+                    f_fin.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(f_fin, datetime)
+                    else str(f_fin or "")[:19]
+                )
+                actividades.append({
+                    "id": str(r[0]).strip(),
+                    "fecha": fecha_iso,
+                    "fecha_fin": fecha_fin_iso,
+                    "depto_id": str(r[3]).strip() if r[3] else "",
+                    "departamento": (r[4] or "").strip() if r[4] else "Sin asignar",
+                    "color": (r[5] or "#F88331").strip(),
+                    "horas": round(horas, 2),
+                })
+            return lineas_base, actividades
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar tiempos de respuesta para Reporte 6: {exc}") from exc
+
+
+# --- Procesos administrativos y Reporte #7: Ahorros por reprocesos ----------
+def listar_ahorros_reprocesos_bd():
+    """
+    Devuelve la configuración base (dbo.Ahorro_Reprocesos_Config) y los
+    movimientos registrados (dbo.Ahorro_Reprocesos_Movimientos) para el
+    apartado 'Adjuntar valor de gasto final' y el Reporte #7.
+    """
+    consulta_cfg = """
+        SELECT
+            id,
+            anio,
+            gasto_cuadrillas_base,
+            perdida_reproceso_base,
+            porcentaje_reduccion_obj,
+            costo_sistema_anual,
+            fecha_actualizacion
+        FROM dbo.Ahorro_Reprocesos_Config
+        ORDER BY anio DESC, id DESC
+    """
+    consulta_mov = """
+        SELECT
+            m.id,
+            m.id_config,
+            c.anio,
+            m.concepto,
+            m.gasto_cuadrillas_ahora,
+            m.perdida_reproceso_ahora,
+            m.fecha_registro
+        FROM dbo.Ahorro_Reprocesos_Movimientos AS m
+        INNER JOIN dbo.Ahorro_Reprocesos_Config AS c ON c.id = m.id_config
+        ORDER BY m.fecha_registro DESC, m.id DESC
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta_cfg)
+            configs = []
+            for r in cur.fetchall():
+                f_act = r[6]
+                configs.append({
+                    "id": str(r[0]).strip(),
+                    "anio": int(r[1]),
+                    "gasto_cuadrillas_base": round(float(r[2] or 0), 2),
+                    "perdida_reproceso_base": round(float(r[3] or 0), 2),
+                    "porcentaje_reduccion_obj": round(float(r[4] or 0), 2),
+                    "costo_sistema_anual": round(float(r[5] or 0), 2),
+                    "fecha_txt": _formatear_dt_vista(f_act) if f_act else "--",
+                })
+
+            cur.execute(consulta_mov)
+            movimientos = []
+            for r in cur.fetchall():
+                f_reg = r[6]
+                fecha_iso = (
+                    f_reg.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(f_reg, datetime)
+                    else str(f_reg or "")[:19]
+                )
+                movimientos.append({
+                    "id": str(r[0]).strip(),
+                    "id_config": str(r[1]).strip(),
+                    "anio": int(r[2]),
+                    "concepto": (r[3] or "").strip(),
+                    "gasto_cuadrillas_ahora": round(float(r[4] or 0), 2),
+                    "perdida_reproceso_ahora": round(float(r[5] or 0), 2),
+                    "fecha": fecha_iso,
+                    "fecha_txt": _formatear_dt_vista(f_reg) if f_reg else "--",
+                })
+            return configs, movimientos
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar ahorros por reprocesos: {exc}") from exc
+
+
+def obtener_movimiento_ahorro_bd(mid):
+    """Obtiene un movimiento específico de dbo.Ahorro_Reprocesos_Movimientos."""
+    mid_limpio = (mid or "").strip()
+    if not mid_limpio:
+        return None
+    consulta = """
+        SELECT
+            m.id,
+            m.id_config,
+            c.anio,
+            m.concepto,
+            m.gasto_cuadrillas_ahora,
+            m.perdida_reproceso_ahora,
+            m.fecha_registro
+        FROM dbo.Ahorro_Reprocesos_Movimientos AS m
+        INNER JOIN dbo.Ahorro_Reprocesos_Config AS c ON c.id = m.id_config
+        WHERE m.id = ?
+    """
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(consulta, (mid_limpio,))
+            r = cur.fetchone()
+            if not r:
+                return None
+            return {
+                "id": str(r[0]).strip(),
+                "id_config": str(r[1]).strip(),
+                "anio": int(r[2]),
+                "concepto": (r[3] or "").strip(),
+                "gasto_cuadrillas_ahora": round(float(r[4] or 0), 2),
+                "perdida_reproceso_ahora": round(float(r[5] or 0), 2),
+                "fecha_txt": _formatear_dt_vista(r[6]) if r[6] else "--",
+            }
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar movimiento de ahorro: {exc}") from exc
+
+
+def _validar_movimiento_ahorro(id_config, concepto, gasto_txt, perdida_txt):
+    errores = []
+    cfg_id = (id_config or "").strip()
+    conc = (concepto or "").strip()
+    if not cfg_id:
+        errores.append("Seleccione una configuración anual válida.")
+    if len(conc) < 3:
+        errores.append("Ingrese un concepto descriptivo de al menos 3 caracteres.")
+    elif len(conc) > 150:
+        errores.append("El concepto no puede exceder los 150 caracteres.")
+
+    def _parse_dec(txt, etiqueta):
+        s = (str(txt) if txt is not None else "").strip().replace(",", "")
+        if s == "":
+            return Decimal("0.00")
+        try:
+            val = Decimal(s).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        except (InvalidOperation, ValueError):
+            errores.append(f"{etiqueta} debe ser un valor numérico válido (ej. 15400.00 o -5000.00).")
+            return None
+        if abs(val) > Decimal("9999999999.99"):
+            errores.append(f"{etiqueta} excede el límite permitido (DECIMAL(12,2)).")
+            return None
+        return val
+
+    gasto = _parse_dec(gasto_txt, "Ajuste de gasto en cuadrillas")
+    perdida = _parse_dec(perdida_txt, "Ajuste de pérdida por reprocesos")
+    if gasto is not None and perdida is not None and gasto == 0 and perdida == 0:
+        errores.append("Debe ingresar un monto distinto de 0 en gasto en cuadrillas o en pérdida por reprocesos.")
+    return cfg_id, conc, gasto, perdida, errores
+
+
+def crear_movimiento_ahorro_bd(id_config, concepto, gasto_txt, perdida_txt):
+    """Inserta un nuevo movimiento en dbo.Ahorro_Reprocesos_Movimientos (ARM-YYYY-XXXXXX)."""
+    cfg_id, conc, gasto, perdida, errores = _validar_movimiento_ahorro(
+        id_config, concepto, gasto_txt, perdida_txt
+    )
+    if errores:
+        return None, errores
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT 1 FROM dbo.Ahorro_Reprocesos_Config WHERE id = ?", (cfg_id,))
+            if not cur.fetchone():
+                return None, ["La configuración anual seleccionada no existe."]
+
+            nuevo_id = generar_siguiente_id(cur, "Ahorro_Reprocesos_Movimientos", "ARM", 2026)
+            ahora = datetime.now()
+            cur.execute(
+                """
+                INSERT INTO dbo.Ahorro_Reprocesos_Movimientos (
+                    id, id_config, concepto, gasto_cuadrillas_ahora, perdida_reproceso_ahora, fecha_registro
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (nuevo_id, cfg_id, conc, gasto, perdida, ahora),
+            )
+            conn.commit()
+            return {
+                "id": nuevo_id,
+                "id_config": cfg_id,
+                "concepto": conc,
+                "gasto_cuadrillas_ahora": float(gasto),
+                "perdida_reproceso_ahora": float(perdida),
+                "fecha_txt": _formatear_dt_vista(ahora),
+            }, []
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al registrar movimiento de ahorro: {exc}") from exc
+
+
+def actualizar_movimiento_ahorro_bd(mid, id_config, concepto, gasto_txt, perdida_txt):
+    """Actualiza un movimiento existente en dbo.Ahorro_Reprocesos_Movimientos."""
+    mid_limpio = (mid or "").strip()
+    cfg_id, conc, gasto, perdida, errores = _validar_movimiento_ahorro(
+        id_config, concepto, gasto_txt, perdida_txt
+    )
+    if errores:
+        return None, errores
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT 1 FROM dbo.Ahorro_Reprocesos_Movimientos WHERE id = ?", (mid_limpio,))
+            if not cur.fetchone():
+                return None, [f"El movimiento {mid_limpio} no existe."]
+            cur.execute("SELECT 1 FROM dbo.Ahorro_Reprocesos_Config WHERE id = ?", (cfg_id,))
+            if not cur.fetchone():
+                return None, ["La configuración anual seleccionada no existe."]
+
+            cur.execute(
+                """
+                UPDATE dbo.Ahorro_Reprocesos_Movimientos
+                SET id_config = ?, concepto = ?, gasto_cuadrillas_ahora = ?, perdida_reproceso_ahora = ?
+                WHERE id = ?
+                """,
+                (cfg_id, conc, gasto, perdida, mid_limpio),
+            )
+            conn.commit()
+            return {
+                "id": mid_limpio,
+                "id_config": cfg_id,
+                "concepto": conc,
+                "gasto_cuadrillas_ahora": float(gasto),
+                "perdida_reproceso_ahora": float(perdida),
+            }, []
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al actualizar movimiento de ahorro: {exc}") from exc
+
+
+def eliminar_movimiento_ahorro_bd(mid):
+    """Elimina un movimiento de dbo.Ahorro_Reprocesos_Movimientos."""
+    mid_limpio = (mid or "").strip()
+    if not mid_limpio:
+        return False
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute("DELETE FROM dbo.Ahorro_Reprocesos_Movimientos WHERE id = ?", (mid_limpio,))
+            borradas = cur.rowcount
+            conn.commit()
+            return borradas > 0
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al eliminar movimiento de ahorro: {exc}") from exc
+
+
+def listar_reporte8_emergencias_bd():
+    """
+    Devuelve los datos consolidados para el Reporte #8 (Ad Hoc de Emergencias):
+      - reportes: lista unificada de incidencias vinculadas a emergencias (COMUN y MAQUINARIA)
+        y registros del Río Ulúa (RIO_ULUA) con joins relacionales a Emergencias,
+        Departamentos, Categorias, Zonas, Usuarios e Incidencias_Fotos.
+      - maquinarias_por_em: dict {id_emergencia: [{modelo, unidades}]}
+      - rio_por_em: dict {id_emergencia: {umbral, puntos: [{id, label, fecha_txt, v, inspector}]}}
+    """
+    consulta_inc = """
+        SELECT
+            i.id,
+            i.fecha,
+            i.id_actividad,
+            i.id_emergencia,
+            e.tipo AS tipo_emergencia,
+            e.nombre_evento,
+            e.zona_vulnerable_afectada,
+            COALESCE(z.Nombre, e.zona_vulnerable_afectada) AS zona,
+            cat.Nombre AS categoria,
+            d.Nombre AS departamento,
+            d.Codigod_de_color AS color,
+            LTRIM(RTRIM(CONCAT(COALESCE(u.Nombre, ''), ' ', COALESCE(u.Apellido, '')))) AS inspector,
+            i.Estado,
+            i.Referencia,
+            i.Latitud,
+            i.Longitud,
+            i.[Descripción],
+            ft.ruta_archivo
+        FROM dbo.Incidencias AS i
+        INNER JOIN dbo.Emergencias AS e ON e.id = i.id_emergencia
+        INNER JOIN dbo.Categorias AS cat ON cat.id = i.id_categoria
+        INNER JOIN dbo.Departamentos AS d ON d.id = i.id_departamento
+        LEFT JOIN dbo.Zonas AS z ON z.id = i.id_zona
+        LEFT JOIN dbo.Usuarios AS u ON u.id = i.id_inspector
+        OUTER APPLY (
+            SELECT TOP 1 f.ruta_archivo
+            FROM dbo.Incidencias_Fotos AS f
+            WHERE f.id_incidencia = i.id
+            ORDER BY f.id ASC
+        ) AS ft
+        WHERE i.id_emergencia IS NOT NULL
+        ORDER BY i.fecha DESC, i.id DESC
+    """
+    consulta_rio = """
+        SELECT
+            r.id,
+            r.id_emergencia,
+            e.tipo AS tipo_emergencia,
+            e.nombre_evento,
+            e.zona_vulnerable_afectada,
+            LTRIM(RTRIM(CONCAT(COALESCE(u.Nombre, ''), ' ', COALESCE(u.Apellido, '')))) AS inspector,
+            r.fecha_registro,
+            r.cota_max_m,
+            r.nivel_alerta_m
+        FROM dbo.Registro_Rio_Ulua AS r
+        INNER JOIN dbo.Emergencias AS e ON e.id = r.id_emergencia
+        LEFT JOIN dbo.Usuarios AS u ON u.id = r.id_inspector
+        ORDER BY r.fecha_registro ASC, r.id ASC
+    """
+    consulta_maq = """
+        SELECT
+            md.id_emergencia,
+            m.modelo,
+            md.unidades_desplegadas
+        FROM dbo.Maquinarias_desplegadas AS md
+        INNER JOIN dbo.Maquinarias AS m ON m.id = md.id_maquinaria
+        ORDER BY md.id_emergencia, m.modelo
+    """
+    meses_cortos = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+
+            reportes = []
+            cur.execute(consulta_inc)
+            for r in cur.fetchall():
+                f_dt = r[1]
+                fecha_iso = (
+                    f_dt.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(f_dt, datetime)
+                    else str(f_dt or "")[:19]
+                )
+                lat = float(r[14]) if r[14] is not None else None
+                lng = float(r[15]) if r[15] is not None else None
+                gps = f"{lat:.6f}° N, {abs(lng):.6f}° O" if (lat is not None and lng is not None) else "--"
+                ruta = (r[17] or "").strip().lstrip("/") if r[17] else ""
+                foto_url = f"/static/{ruta}" if ruta else ""
+                reportes.append({
+                    "origen": "INCIDENCIA",
+                    "cod_reporte": str(r[0]).strip(),
+                    "id_actividad": str(r[2]).strip() if r[2] else "",
+                    "id_emergencia": str(r[3]).strip(),
+                    "tipo_emergencia": (r[4] or "COMUN").strip().upper(),
+                    "nombre_emergencia": (r[5] or "").strip(),
+                    "zona": (r[7] or "--").strip(),
+                    "categoria": (r[8] or "--").strip(),
+                    "departamento": (r[9] or "Unidad Ambiental").strip(),
+                    "color": (r[10] or "#2E9E4B").strip(),
+                    "inspector": (r[11] or "--").strip() or "--",
+                    "estado": (r[12] or "--").strip(),
+                    "referencia": (r[13] or "--").strip() or "--",
+                    "gps": gps,
+                    "descripcion": (r[16] or "--").strip() or "--",
+                    "foto": foto_url,
+                    "fecha": fecha_iso,
+                    "fecha_txt": _formatear_dt_vista(f_dt) if f_dt else "--",
+                    "cota_max_m": None,
+                    "nivel_alerta_m": None,
+                })
+
+            rio_por_em = {}
+            cur.execute(consulta_rio)
+            for r in cur.fetchall():
+                rid = str(r[0]).strip()
+                em_id = str(r[1]).strip()
+                tipo_em = (r[2] or "RIO_ULUA").strip().upper()
+                nom_em = (r[3] or "Crecida histórica del Río Ulúa").strip()
+                zona_em = (r[4] or "Monterrey").strip()
+                insp = (r[5] or "--").strip() or "--"
+                f_dt = r[6]
+                cota = round(float(r[7] or 0), 2)
+                umbral = round(float(r[8] or 10.0), 2)
+                fecha_iso = (
+                    f_dt.strftime("%Y-%m-%dT%H:%M:%S")
+                    if isinstance(f_dt, datetime)
+                    else str(f_dt or "")[:19]
+                )
+                fecha_txt = _formatear_dt_vista(f_dt) if f_dt else "--"
+                if isinstance(f_dt, datetime):
+                    etiqueta = f"{meses_cortos[f_dt.month - 1]} {str(f_dt.year)[-2:]}"
+                else:
+                    etiqueta = fecha_iso[:7]
+                estado_rio = "En alerta" if cota > umbral else "Registrada"
+
+                bucket = rio_por_em.setdefault(em_id, {"umbral": umbral, "puntos": []})
+                bucket["umbral"] = umbral
+                bucket["puntos"].append({
+                    "id": rid,
+                    "label": etiqueta,
+                    "fecha_txt": fecha_txt,
+                    "v": cota,
+                    "inspector": insp,
+                })
+
+                reportes.append({
+                    "origen": "RIO_ULUA",
+                    "cod_reporte": rid,
+                    "id_actividad": "",
+                    "id_emergencia": em_id,
+                    "tipo_emergencia": tipo_em,
+                    "nombre_emergencia": nom_em,
+                    "zona": zona_em,
+                    "categoria": "Monitoreo Río Ulúa",
+                    "departamento": "Unidad Ambiental",
+                    "color": "#2E9E4B",
+                    "inspector": insp,
+                    "estado": estado_rio,
+                    "referencia": f"Estación hidrométrica Río Ulúa · {zona_em}",
+                    "gps": "--",
+                    "descripcion": "",
+                    "foto": "",
+                    "fecha": fecha_iso,
+                    "fecha_txt": fecha_txt,
+                    "cota_max_m": cota,
+                    "nivel_alerta_m": umbral,
+                })
+
+            maquinarias_por_em = {}
+            cur.execute(consulta_maq)
+            for r in cur.fetchall():
+                em_id = str(r[0]).strip()
+                maquinarias_por_em.setdefault(em_id, []).append({
+                    "modelo": (r[1] or "").strip(),
+                    "unidades": int(r[2] or 0),
+                })
+
+            reportes.sort(key=lambda x: (x["fecha"], x["cod_reporte"]), reverse=True)
+            return reportes, maquinarias_por_em, rio_por_em
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al consultar emergencias para Reporte 8: {exc}") from exc
+
+
+def obtener_inspector_asignado_denuncia_bd(id_denuncia):
+    """
+    Consulta dbo.Asignar_rutas y devuelve el id_inspector al que fue asignada
+    la denuncia, o None si aún no ha sido asignada a ningún inspector.
+    """
+    did = (id_denuncia or "").strip()
+    if not did:
+        return None
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT TOP 1 id_inspector
+                FROM dbo.Asignar_rutas
+                WHERE id_denuncia = ?
+                ORDER BY fecha_asignacion DESC, id DESC
+                """,
+                (did,),
+            )
+            r = cur.fetchone()
+            return str(r[0]).strip() if r and r[0] else None
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al verificar asignación de denuncia: {exc}") from exc
+
+
+def actualizar_denuncia_inspector_bd(
+    id_denuncia,
+    id_inspector_actual,
+    id_categoria,
+    id_zona,
+    nombre_denunciante,
+    contacto,
+    lat_txt,
+    lng_txt,
+    referencia,
+    descripcion,
+):
+    """
+    Permite a un inspector editar una denuncia en dbo.Denuncias siempre que no haya
+    sido asignada en dbo.Asignar_rutas a OTRO inspector. No modifica fecha ni estado.
+    """
+    errores = []
+    did = (id_denuncia or "").strip()
+    iid_actual = (id_inspector_actual or "").strip()
+
+    cat_id = (id_categoria or "").strip()
+    if not cat_id:
+        errores.append("Seleccione una categoría válida de la lista.")
+
+    zona_id = (id_zona or "").strip()
+    if not zona_id:
+        errores.append("Seleccione una zona válida de la lista.")
+
+    nombre_limpio = " ".join((nombre_denunciante or "").strip().split()) or None
+    if nombre_limpio and len(nombre_limpio) > 150:
+        errores.append("El nombre del denunciante no puede exceder 150 caracteres.")
+
+    contacto_limpio = " ".join((contacto or "").strip().split()) or None
+    if contacto_limpio and len(contacto_limpio) > 150:
+        errores.append("El contacto no puede exceder 150 caracteres.")
+
+    lat_dec, err = _parsear_coordenada(lat_txt, -90, 90, "latitud")
+    if err:
+        errores.append(err)
+    lng_dec, err = _parsear_coordenada(lng_txt, -180, 180, "longitud")
+    if err:
+        errores.append(err)
+
+    ref_limpia = (referencia or "").strip() or None
+    if ref_limpia and len(ref_limpia) > 255:
+        errores.append("La referencia no puede exceder 255 caracteres.")
+
+    desc_limpia = (descripcion or "").strip()
+    if len(desc_limpia) < 5:
+        errores.append("Describa los detalles de la queja (mínimo 5 caracteres).")
+
+    if errores:
+        return None, errores
+
+    try:
+        with db.conexion() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT id, id_actividad FROM dbo.Denuncias WHERE id = ?", (did,))
+            df_den = cur.fetchone()
+            if not df_den:
+                return None, ["La denuncia seleccionada no existe."]
+            act_id = str(df_den[1]).strip()
+
+            cur.execute(
+                """
+                SELECT TOP 1 id_inspector
+                FROM dbo.Asignar_rutas
+                WHERE id_denuncia = ?
+                ORDER BY fecha_asignacion DESC, id DESC
+                """,
+                (did,),
+            )
+            rf_asig = cur.fetchone()
+            asignado_id = str(rf_asig[0]).strip() if rf_asig and rf_asig[0] else None
+            if asignado_id and asignado_id != iid_actual:
+                return None, [f"Denuncia asignada a inspector codigo: {asignado_id}"]
+
+            cur.execute("SELECT id, Nombre, id_Departamento FROM dbo.Categorias WHERE id = ?", (cat_id,))
+            cf = cur.fetchone()
+            if not cf:
+                return None, ["La categoría seleccionada no existe en la base de datos."]
+            depto_id = str(cf[2]).strip()
+
+            cur.execute("SELECT id, Nombre FROM dbo.Zonas WHERE id = ?", (zona_id,))
+            zf = cur.fetchone()
+            if not zf:
+                return None, ["La zona seleccionada no existe en la base de datos."]
+
+            try:
+                cur.execute(
+                    """
+                    UPDATE dbo.Denuncias
+                    SET id_categoria = ?, id_zona = ?, id_departamento = ?,
+                        Nombre_denunciante = ?, Contacto = ?, Latitud = ?, Longitud = ?,
+                        Referencia = ?, [Descripción] = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        cat_id, zona_id, depto_id,
+                        nombre_limpio, contacto_limpio, lat_dec, lng_dec,
+                        ref_limpia, desc_limpia, did,
+                    ),
+                )
+                cur.execute(
+                    """
+                    UPDATE dbo.Asignar_rutas
+                    SET id_zona = ?, Latitud = ?, Longitud = ?
+                    WHERE id_denuncia = ? AND Estado = 'Asignada'
+                    """,
+                    (zona_id, lat_dec, lng_dec, did),
+                )
+                conn.commit()
+            except pyodbc.Error:
+                conn.rollback()
+                raise
+
+            return {
+                "id": did,
+                "id_actividad": act_id,
+                "id_categoria": cat_id,
+                "id_zona": zona_id,
+                "id_departamento": depto_id,
+            }, None
+    except pyodbc.IntegrityError:
+        return None, ["No se pudo actualizar la denuncia por una restricción de la base de datos."]
+    except pyodbc.Error as exc:
+        raise db.ErrorConexionBD(f"Error al actualizar denuncia en BD: {exc}") from exc
 
 
 def tiene_ruta_pendiente(iid):

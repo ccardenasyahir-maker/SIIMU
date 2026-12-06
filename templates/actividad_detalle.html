@@ -111,6 +111,7 @@
                         <th>Denunciante / Contacto</th>
                         <th>Referencia y Descripción</th>
                         <th>Estado</th>
+                        {% if sesion.rol == 'inspector' %}<th>Acción</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody>
@@ -122,6 +123,15 @@
                         <td>{{ d.denunciante }}<br><small>{{ d.contacto }}</small></td>
                         <td>{% if d.referencia != '-' %}<small><b>Ref:</b> {{ d.referencia }}</small><br>{% endif %}{{ d.descripcion }}</td>
                         <td><span class="admin-pill">{{ d.estado }}</span></td>
+                        {% if sesion.rol == 'inspector' %}
+                        <td>
+                            {% if d.inspector_asignado_id and d.inspector_asignado_id != sesion.uid %}
+                            <span class="aviso-inline-asig">Denuncia asignada a inspector codigo: <strong>{{ d.inspector_asignado_id }}</strong></span>
+                            {% else %}
+                            <a class="proc-accion" href="{{ url_for('inspector_editar_denuncia', did=d.id) }}">✎ Editar</a>
+                            {% endif %}
+                        </td>
+                        {% endif %}
                     </tr>
                 {% endfor %}
                 </tbody>

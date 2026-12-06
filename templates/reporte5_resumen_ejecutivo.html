@@ -1,0 +1,292 @@
+{% extends "base.html" %}
+{% block titulo %} - Resumen Ejecutivo de Incidencias por Código de Color{% endblock %}
+{% block clase %}pagina-reporte{% endblock %}
+{% block subtitulo_nav %}Reportes{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('dashboards') }}">← Volver</a>{% endblock %}
+{% block head %}
+<style>
+.rep-scope { --or:#F88331; --cr:#E8004B; --vd:#8ECB53; --am:#FFC200; --tx:#2b1d14; --mu:#7a6a5e; --bd:#e6ddd5; --bg:#fff; --ac:#fff3e8; }
+.rep-scope .pag { max-width:1320px; }
+.rep-scope h1 { margin:0 0 14px; font-size:25px; border-left:6px solid var(--or); padding-left:12px; color:var(--tx); }
+.rep-scope .filtros { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:18px; }
+.rep-scope .filtros label { font-size:10px; font-weight:700; color:var(--mu); text-transform:uppercase; display:flex; flex-direction:column; gap:3px; margin:0; }
+.rep-scope .filtros input, .rep-scope .filtros select { font:inherit; font-size:13px; padding:8px 10px; border:1px solid var(--bd); border-radius:8px; background:#fff; color:var(--tx); margin:0; width:auto; }
+.rep-scope button { font:inherit; font-weight:700; border-radius:8px; padding:9px 16px; cursor:pointer; border:1px solid var(--bd); background:#fff; color:var(--tx); }
+.rep-scope button.p { background:var(--or); border-color:var(--or); color:#fff; }
+
+/* Diagrama de barras y tabla a la par */
+.rep-scope .rep5-grid {
+    display:grid;
+    grid-template-columns: 0.88fr 1.62fr;
+    gap:16px;
+    align-items:start;
+}
+.rep-scope .card { border:1px solid var(--bd); border-radius:12px; background:#fff; overflow:hidden; }
+.rep-scope .cp { padding:16px 18px; }
+.rep-scope .cp h3, .rep-scope .tb-head h3 {
+    margin:0 0 14px; font-size:12px; text-transform:uppercase; letter-spacing:.5px; color:var(--tx);
+}
+.rep-scope .cp h3:before, .rep-scope .tb-head h3:before {
+    content:""; display:inline-block; width:8px; height:8px; background:var(--or); margin-right:8px;
+}
+.rep-scope .tb-head { padding:14px 16px 0; }
+.rep-scope .tb { overflow-x:auto; }
+
+/* Diagrama de barras con dos colores intercalados */
+.rep-scope .bar { display:flex; align-items:center; gap:10px; margin:11px 0; font-size:13px; }
+.rep-scope .bar .l { width:136px; text-align:right; font-weight:600; line-height:1.2; flex:none; }
+.rep-scope .bar .t { flex:1; background:#f4eee8; border-radius:6px; height:22px; overflow:hidden; }
+.rep-scope .bar .t i { display:block; height:100%; border-radius:6px; transition:width .2s ease; }
+.rep-scope .bar b { width:34px; text-align:right; font-size:13px; }
+.rep-scope .bar-leyenda {
+    display:flex; gap:14px; flex-wrap:wrap; margin-top:14px; padding-top:10px;
+    border-top:1px solid #f1e9e2; font-size:11.5px; color:var(--mu);
+}
+.rep-scope .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; flex:none; }
+
+.rep-scope table { width:100%; border-collapse:collapse; }
+.rep-scope th {
+    background:var(--ac); text-align:left; font-size:10px; text-transform:uppercase;
+    color:#6b4a2e; padding:10px 8px; border-bottom:2px solid var(--or); white-space:nowrap;
+}
+.rep-scope td { padding:10px 8px; border-bottom:1px solid #f1e9e2; font-size:12.5px; }
+.rep-scope th.n, .rep-scope td.n { text-align:right; font-variant-numeric:tabular-nums; }
+.rep-scope .sec td { background:#fdebd9; font-weight:700; font-size:12px; color:#6b4a2e; }
+.rep-scope .dep-cel { display:inline-flex; align-items:center; white-space:nowrap; }
+.rep-scope .vacio { padding:28px; text-align:center; color:var(--mu); }
+
+@media (max-width: 1080px) {
+    .rep-scope .rep5-grid { grid-template-columns:1fr; }
+}
+@media print {
+    .rep-scope .filtros, #btn-imp { display:none !important; }
+    .rep-scope .pag { max-width:none !important; width:100%; min-height:0; }
+    .rep-scope .rep-main { padding:12px 0 !important; }
+    .rep-scope .rep-footer { padding:10px 0 !important; }
+    .rep-scope .rep5-grid { grid-template-columns: 0.85fr 1.65fr; gap:12px; break-inside:avoid; }
+    .rep-scope .tb, .rep-scope .card { overflow:visible !important; }
+    .rep-scope th, .rep-scope td { padding:5px 4px !important; font-size:10px !important; }
+    .rep-scope .bar .l { width:108px; font-size:11px; }
+}
+@page { size:A4 landscape; margin:12mm 12mm 16mm; }
+</style>
+{% endblock %}
+{% block contenido %}
+<div class="rep-scope">
+    <div class="pag">
+        <div class="rep-header-wrap">
+            <div class="rep-header-inner">
+                <div class="rep-screen-izq">Municipalidad de El Progreso, Yoro · Reporte oficial</div>
+                <div class="rep-print-ent">
+                    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="Alcaldía Municipal de El Progreso">
+                    <div>
+                        <b>MUNICIPALIDAD DE EL PROGRESO, YORO</b>
+                        <small>Alcaldía Municipal · Honduras, C.A.</small>
+                    </div>
+                </div>
+                <div class="rep-sello">
+                    <div class="rep-print-lg"><span class="marca-sii">SII</span><span class="marca-mu">MU</span></div>
+                    <div class="rep-meta-der">
+                        <div><b>Período:</b> <span id="per">—</span></div>
+                        <div><b>Generado:</b> <span id="gen"></span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="rep-print-barra"></div>
+        </div>
+
+        <div class="rep-main">
+            <h1>Resumen Ejecutivo de Incidencias por Código de Color</h1>
+            {% if rep_descripcion %}<p class="rep-desc">{{ rep_descripcion }}</p>{% endif %}
+
+            <form class="filtros" id="filtros" onsubmit="aplicar(event)" autocomplete="off">
+                <label>Desde<input type="date" id="f-desde"></label>
+                <label>Hasta<input type="date" id="f-hasta"></label>
+                <label>Departamento
+                    <select id="f-dep">
+                        <option value="">Todos</option>
+                        {% for d in deptos_operativos %}
+                        <option value="{{ d.nombre }}">{{ d.nombre }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>Estado
+                    <select id="f-est">
+                        <option value="">Todos</option>
+                        {% for est in estados_cols %}
+                        <option value="{{ est }}">{{ est }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button class="p" type="submit">Aplicar filtros</button>
+                <button type="button" onclick="limpiar()">Limpiar</button>
+            </form>
+
+            <div class="rep5-grid">
+                <div class="card cp">
+                    <h3>Actividades por departamento</h3>
+                    <div id="barras"></div>
+                    <div class="bar-leyenda">
+                        <span><span class="dot" style="background:#F88331"></span>Conteo de actividades (serie alterna A)</span>
+                        <span><span class="dot" style="background:#E8004B"></span>Conteo de actividades (serie alterna B)</span>
+                    </div>
+                </div>
+
+                <div class="card tb">
+                    <div class="tb-head">
+                        <h3>Estado de actividades por departamento</h3>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Departamento</th>
+                                {% for est in estados_cols %}
+                                <th class="n">{{ est }}</th>
+                                {% endfor %}
+                                <th class="n">Total</th>
+                                <th class="n">%</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="rep-footer">
+            <span>Responsable: <b>Alcaldía / Gerencia General</b></span>
+            <span><button id="btn-imp" class="p" type="button" onclick="window.print()">Imprimir / Exportar PDF</button></span>
+        </div>
+    </div>
+</div>
+
+<script>
+const DATOS = {{ actividades_datos|tojson }};
+const DEPTOS = {{ deptos_operativos|tojson }};
+const ESTADOS_COLS = {{ estados_cols|tojson }};
+const COLORES_BARRAS = ["#F88331", "#E8004B"];
+const $ = (id) => document.getElementById(id);
+
+function esc(txt) {
+    const d = document.createElement("div");
+    d.textContent = txt ?? "";
+    return d.innerHTML;
+}
+
+function norm(txt) {
+    return (txt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+function fh(s) {
+    const dt = new Date(s);
+    if (Number.isNaN(dt.getTime())) return "-";
+    return dt.toLocaleString("es-HN", {
+        day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit", hour12: false,
+    });
+}
+
+function dmy(s) { return s ? s.split("-").reverse().join("/") : ""; }
+function pc(n) { return `${n.toFixed(1)} %`; }
+
+$("gen").textContent = fh(new Date());
+
+// Asegurar que cualquier departamento presente en DATOS esté en DEPTOS
+const depVistos = new Set(DEPTOS.map((d) => norm(d.nombre)));
+DATOS.forEach((a) => {
+    if (a.departamento && !depVistos.has(norm(a.departamento))) {
+        depVistos.add(norm(a.departamento));
+        DEPTOS.push({ id: a.depto_id, nombre: a.departamento, color: a.color || "#F88331" });
+        $("f-dep").insertAdjacentHTML("beforeend", `<option value="${esc(a.departamento)}">${esc(a.departamento)}</option>`);
+    }
+});
+
+function actualizarPeriodo(desde, hasta) {
+    if (desde || hasta) {
+        $("per").textContent = (desde && hasta)
+            ? `${dmy(desde)} – ${dmy(hasta)}`
+            : (desde ? `Desde ${dmy(desde)}` : `Hasta ${dmy(hasta)}`);
+    } else if (DATOS.length) {
+        const fechas = DATOS.map((d) => (d.fecha || "").slice(0, 10)).filter(Boolean).sort();
+        $("per").textContent = fechas.length ? `${dmy(fechas[0])} – ${dmy(fechas[fechas.length - 1])}` : "Todos";
+    } else {
+        $("per").textContent = "Sin registros";
+    }
+}
+
+function aplicar(e) {
+    if (e) e.preventDefault();
+    const dp = norm($("f-dep").value);
+    const es = norm($("f-est").value);
+    const desde = $("f-desde").value;
+    const hasta = $("f-hasta").value;
+
+    const filtradas = DATOS.filter((d) => {
+        const f = (d.fecha || "").slice(0, 10);
+        return (!dp || norm(d.departamento) === dp)
+            && (!es || norm(d.estado) === es)
+            && (!desde || (f && f >= desde))
+            && (!hasta || (f && f <= hasta));
+    });
+
+    const deptosVisibles = dp ? DEPTOS.filter((d) => norm(d.nombre) === dp) : DEPTOS;
+    const totalGeneral = filtradas.length;
+
+    const filas = deptosVisibles.map((d) => {
+        const delDepto = filtradas.filter((x) => norm(x.departamento) === norm(d.nombre));
+        const conteos = {};
+        ESTADOS_COLS.forEach((est) => {
+            conteos[est] = delDepto.filter((x) => norm(x.estado) === norm(est)).length;
+        });
+        return { d, conteos, total: delDepto.length };
+    });
+
+    // Diagrama de barras: únicamente dos colores intercalados (#F88331 y #E8004B)
+    const maxVal = Math.max(...filas.map((f) => f.total), 1);
+    $("barras").innerHTML = filas.map((f, idx) => {
+        const colorBarra = COLORES_BARRAS[idx % 2];
+        const ancho = f.total > 0 ? Math.max(4, (f.total / maxVal) * 100) : 0;
+        return `
+            <div class="bar">
+                <span class="l">${esc(f.d.nombre)}</span>
+                <span class="t"><i style="width:${ancho}%; background:${colorBarra}"></i></span>
+                <b>${f.total}</b>
+            </div>`;
+    }).join("");
+
+    // Tabla de estados de actividades por departamento
+    const totalesEst = {};
+    ESTADOS_COLS.forEach((est) => {
+        totalesEst[est] = filtradas.filter((x) => norm(x.estado) === norm(est)).length;
+    });
+
+    $("tbody").innerHTML = filas.map((f) => `
+        <tr>
+            <td>
+                <span class="dep-cel">
+                    <span class="dot" style="background:${esc(f.d.color)}"></span>
+                    <b>${esc(f.d.nombre)}</b>
+                </span>
+            </td>
+            ${ESTADOS_COLS.map((est) => `<td class="n">${f.conteos[est]}</td>`).join("")}
+            <td class="n"><b>${f.total}</b></td>
+            <td class="n">${totalGeneral ? pc((f.total / totalGeneral) * 100) : "0.0 %"}</td>
+        </tr>`).join("") + `
+        <tr class="sec">
+            <td>Total</td>
+            ${ESTADOS_COLS.map((est) => `<td class="n">${totalesEst[est]}</td>`).join("")}
+            <td class="n">${totalGeneral}</td>
+            <td class="n">${totalGeneral ? "100.0 %" : "0.0 %"}</td>
+        </tr>`;
+
+    actualizarPeriodo(desde, hasta);
+}
+
+function limpiar() {
+    $("filtros").reset();
+    aplicar();
+}
+
+aplicar();
+</script>
+{% endblock %}

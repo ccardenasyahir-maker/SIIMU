@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titulo %} - {{ rep_titulo }}{% endblock %}
+{% block clase %}pagina-reporte{% endblock %}
+{% block subtitulo_nav %}Reportes{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('dashboards') }}">← Volver</a>{% endblock %}
+{% block head %}
+<style>{{ rep_css|safe }}</style>
+{% endblock %}
+{% block contenido %}
+<div class="rep-scope">
+    <div class="pag">
+        <div class="rep-header-wrap">
+            <div class="rep-header-inner">
+                <div class="rep-screen-izq">Municipalidad de El Progreso, Yoro · Reporte oficial</div>
+                <div class="rep-print-ent">
+                    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="Alcaldía Municipal de El Progreso">
+                    <div>
+                        <b>MUNICIPALIDAD DE EL PROGRESO, YORO</b>
+                        <small>Alcaldía Municipal · Honduras, C.A.</small>
+                    </div>
+                </div>
+                <div class="rep-sello">
+                    <div class="rep-print-lg"><span class="marca-sii">SII</span><span class="marca-mu">MU</span></div>
+                    <div class="rep-meta-der">
+                        <div><b>Período:</b> <span id="per">—</span></div>
+                        <div><b>Generado:</b> <span id="gen"></span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="rep-print-barra"></div>
+        </div>
+        <div class="rep-main">
+            {{ rep_main|safe }}
+        </div>
+        <div class="rep-footer">
+            {{ rep_footer|safe }}
+        </div>
+    </div>
+</div>
+{{ rep_scripts|safe }}
+{% endblock %}

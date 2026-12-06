@@ -33,6 +33,15 @@
                     {% endfor %}
                 </select>
             </label>
+            <label for="f-vis-prio">
+                Prioridad
+                <select id="f-vis-prio">
+                    <option value="">Todas</option>
+                    {% for p in prioridades %}
+                    <option value="{{ p|lower }}">{{ p }}</option>
+                    {% endfor %}
+                </select>
+            </label>
             <label for="f-vis-q">
                 Categoría / ID
                 <input id="f-vis-q" type="text" placeholder="DEN-2026-..." autocomplete="off">
@@ -58,6 +67,7 @@
                 <tbody id="tbody-vis">
                 {% for d in denuncias %}
                     <tr data-id="{{ d.id|lower }}" data-depto="{{ d.id_departamento }}" data-zona="{{ d.id_zona }}"
+                        data-prioridad="{{ d.prioridad|lower }}"
                         data-q="{{ (d.id ~ ' ' ~ d.id_actividad ~ ' ' ~ d.categoria ~ ' ' ~ d.descripcion)|lower }}">
                         <td>
                             <span class="proc-tabla">{{ d.id }}</span><br>
@@ -93,6 +103,7 @@
 <script>
 const fVDepto = document.getElementById("f-vis-depto");
 const fVZona = document.getElementById("f-vis-zona");
+const fVPrio = document.getElementById("f-vis-prio");
 const fVQ = document.getElementById("f-vis-q");
 const fVLimpiar = document.getElementById("f-vis-limpiar");
 const formFV = document.getElementById("form-f-vis");
@@ -106,11 +117,13 @@ function normV(txt) {
 function filtrarVisitas() {
     const dep = fVDepto.value;
     const zon = fVZona.value;
+    const prio = normV(fVPrio ? fVPrio.value : "");
     const q = normV(fVQ.value);
     let vis = 0;
     filasV.forEach((tr) => {
         const ok = (!dep || tr.dataset.depto === dep)
                 && (!zon || tr.dataset.zona === zon)
+                && (!prio || normV(tr.dataset.prioridad) === prio)
                 && (!q || normV(tr.dataset.q).includes(q));
         tr.hidden = !ok;
         if (ok) vis++;
@@ -119,7 +132,17 @@ function filtrarVisitas() {
     if (conteoV) conteoV.textContent = `${vis} de ${filasV.length} emitidas`;
 }
 if (formFV) formFV.addEventListener("submit", (e) => { e.preventDefault(); filtrarVisitas(); });
-[fVDepto, fVZona, fVQ].forEach((el) => el && el.addEventListener("input", filtrarVisitas));
-if (fVLimpiar) fVLimpiar.addEventListener("click", () => { fVDepto.value = ""; fVZona.value = ""; fVQ.value = ""; filtrarVisitas(); });
+[fVDepto, fVZona, fVPrio, fVQ].forEach((el) => {
+    if (!el) return;
+    el.addEventListener("input", filtrarVisitas);
+    el.addEventListener("change", filtrarVisitas);
+});
+if (fVLimpiar) fVLimpiar.addEventListener("click", () => {
+    fVDepto.value = "";
+    fVZona.value = "";
+    if (fVPrio) fVPrio.value = "";
+    fVQ.value = "";
+    filtrarVisitas();
+});
 </script>
 {% endblock %}

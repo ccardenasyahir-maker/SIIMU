@@ -1,0 +1,427 @@
+{% extends "base.html" %}
+{% block titulo %} - Reporte Consolidado de Ahorros por Reducción de Reprocesos{% endblock %}
+{% block clase %}pagina-reporte{% endblock %}
+{% block subtitulo_nav %}Reportes{% endblock %}
+{% block volver %}<a class="btn-volver" href="{{ url_for('dashboards') }}">← Volver</a>{% endblock %}
+{% block head %}
+<style>
+.rep-scope { --or:#F88331; --cr:#E8004B; --vd:#8ECB53; --am:#FFC200; --tx:#2b1d14; --mu:#7a6a5e; --bd:#e6ddd5; --bg:#fff; --ac:#fff3e8; }
+.rep-scope .pag { max-width:1320px; }
+.rep-scope h1 { margin:0 0 14px; font-size:25px; border-left:6px solid var(--or); padding-left:12px; color:var(--tx); }
+.rep-scope .filtros { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:18px; }
+.rep-scope .filtros label { font-size:10px; font-weight:700; color:var(--mu); text-transform:uppercase; display:flex; flex-direction:column; gap:3px; margin:0; }
+.rep-scope .filtros input, .rep-scope .filtros select { font:inherit; font-size:13px; padding:8px 10px; border:1px solid var(--bd); border-radius:8px; background:#fff; color:var(--tx); margin:0; width:auto; }
+.rep-scope button, .rep-scope a.btn-rep-link { font:inherit; font-size:13px; font-weight:700; border-radius:8px; padding:9px 15px; cursor:pointer; border:1px solid var(--bd); background:#fff; color:var(--tx); text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+.rep-scope button.p { background:var(--or); border-color:var(--or); color:#fff; }
+.rep-scope a.btn-rep-link:hover { background:var(--ac); border-color:#f6cfae; color:#a8530f; }
+
+/* Tabla financiera resumida a la izquierda y diagrama de barras a la derecha */
+.rep-scope .rep7-grid {
+    display:grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap:16px;
+    align-items:start;
+}
+.rep-scope .card { border:1px solid var(--bd); border-radius:12px; background:#fff; overflow:hidden; }
+.rep-scope .cp { padding:16px 18px; }
+.rep-scope .tb-head {
+    padding:14px 16px 10px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    flex-wrap:wrap;
+}
+.rep-scope .cp h3, .rep-scope .tb-head h3 {
+    margin:0; font-size:12px; text-transform:uppercase; letter-spacing:.5px; color:var(--tx);
+}
+.rep-scope .cp h3 { margin-bottom:14px; }
+.rep-scope .cp h3:before, .rep-scope .tb-head h3:before {
+    content:""; display:inline-block; width:8px; height:8px; background:var(--or); margin-right:8px;
+}
+.rep-scope .btn-detalle {
+    font-size:12px;
+    padding:6px 12px;
+    border-radius:999px;
+    border:1px solid #f6cfae;
+    background:var(--ac);
+    color:#a8530f;
+}
+.rep-scope .btn-detalle:hover { background:#ffe4cc; }
+.rep-scope .tb { overflow-x:auto; }
+
+.rep-scope table { width:100%; border-collapse:collapse; }
+.rep-scope th {
+    background:var(--ac); text-align:left; font-size:10px; text-transform:uppercase;
+    color:#6b4a2e; padding:10px 10px; border-bottom:2px solid var(--or); white-space:nowrap;
+}
+.rep-scope td { padding:10px 10px; border-bottom:1px solid #f1e9e2; font-size:12.8px; }
+.rep-scope th.n, .rep-scope td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.rep-scope .sec td { background:#fdebd9; font-weight:700; font-size:11.5px; text-transform:uppercase; color:#6b4a2e; }
+.rep-scope .tot-row td { background:#fff7ef; font-weight:800; color:var(--tx); border-top:2px solid var(--or); }
+.rep-scope .sub2 { padding-left:24px; color:var(--mu); font-size:12.2px; }
+.rep-scope .sub2 small { display:block; font-size:11px; color:#9a897c; }
+.rep-scope .vacio { padding:30px; text-align:center; color:var(--mu); }
+
+/* Gráfico de barras agrupadas Estimado vs Real */
+.rep-scope .gb {
+    display:flex;
+    align-items:flex-end;
+    justify-content:space-around;
+    gap:12px;
+    height:230px;
+    border-bottom:1px solid var(--bd);
+    padding:26px 8px 0;
+}
+.rep-scope .grp { display:flex; gap:7px; align-items:flex-end; height:100%; }
+.rep-scope .col {
+    width:38px;
+    min-height:4px;
+    border-radius:6px 6px 0 0;
+    position:relative;
+    transition:height .25s ease;
+}
+.rep-scope .col span {
+    position:absolute;
+    top:-19px;
+    left:50%;
+    transform:translateX(-50%);
+    font-size:10.5px;
+    font-weight:700;
+    color:var(--tx);
+    white-space:nowrap;
+}
+.rep-scope .gl {
+    display:flex;
+    justify-content:space-around;
+    gap:8px;
+    margin-top:8px;
+    font-size:11.5px;
+    font-weight:600;
+    color:var(--tx);
+}
+.rep-scope .gl span { flex:1; text-align:center; line-height:1.2; }
+.rep-scope .leg {
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px 16px;
+    font-size:11.5px;
+    margin-top:14px;
+    padding-top:10px;
+    border-top:1px solid #f1e9e2;
+    color:var(--mu);
+}
+.rep-scope .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; flex:none; }
+.rep-scope .nota-graf { margin:10px 0 0; font-size:11.5px; color:var(--mu); line-height:1.4; }
+
+@media (max-width: 1050px) {
+    .rep-scope .rep7-grid { grid-template-columns:1fr; }
+}
+@media print {
+    .rep-scope .filtros, #btn-imp, .rep-scope .btn-detalle, .rep-scope .btn-rep-link { display:none !important; }
+    .rep-scope .pag { max-width:none !important; width:100%; min-height:0; }
+    .rep-scope .rep-main { padding:12px 0 !important; }
+    .rep-scope .rep-footer { padding:10px 0 !important; }
+    .rep-scope .rep7-grid { grid-template-columns: 1.15fr 1fr; gap:12px; break-inside:avoid; }
+    .rep-scope .tb, .rep-scope .card { overflow:visible !important; }
+    .rep-scope th, .rep-scope td { padding:6px 5px !important; font-size:10.5px !important; }
+    .rep-scope .gb { height:185px; }
+    .rep-scope .col { width:30px; }
+}
+@page { size:A4 landscape; margin:12mm 12mm 16mm; }
+</style>
+{% endblock %}
+{% block contenido %}
+<div class="rep-scope">
+    <div class="pag">
+        <div class="rep-header-wrap">
+            <div class="rep-header-inner">
+                <div class="rep-screen-izq">Municipalidad de El Progreso, Yoro · Reporte oficial</div>
+                <div class="rep-print-ent">
+                    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="Alcaldía Municipal de El Progreso">
+                    <div>
+                        <b>MUNICIPALIDAD DE EL PROGRESO, YORO</b>
+                        <small>Alcaldía Municipal · Honduras, C.A.</small>
+                    </div>
+                </div>
+                <div class="rep-sello">
+                    <div class="rep-print-lg"><span class="marca-sii">SII</span><span class="marca-mu">MU</span></div>
+                    <div class="rep-meta-der">
+                        <div><b>Período:</b> <span id="per">—</span></div>
+                        <div><b>Generado:</b> <span id="gen"></span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="rep-print-barra"></div>
+        </div>
+
+        <div class="rep-main">
+            <h1>Reporte Consolidado de Ahorros por Reducción de Reprocesos</h1>
+            {% if rep_descripcion %}<p class="rep-desc">{{ rep_descripcion }}</p>{% endif %}
+
+            <form class="filtros" id="filtros" onsubmit="aplicar(event)" autocomplete="off">
+                <label>Configuración / Año
+                    <select id="f-cfg">
+                        {% for cfg in configs_datos %}
+                        <option value="{{ cfg.id }}">{{ cfg.anio }} ({{ cfg.id }})</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>Movimientos desde<input type="date" id="f-desde"></label>
+                <label>Movimientos hasta<input type="date" id="f-hasta"></label>
+                <button class="p" type="submit">Aplicar filtros</button>
+                <button type="button" onclick="limpiar()">Limpiar</button>
+                <a class="btn-rep-link" href="{{ url_for('admin_ahorros') }}">⚙ Actualizar movimientos de gasto</a>
+            </form>
+
+            <div class="rep7-grid">
+                <div class="card tb">
+                    <div class="tb-head">
+                        <h3 id="titulo-tabla">Resumen financiero (totales)</h3>
+                        <button type="button" id="btn-toggle-detalle" class="btn-detalle" onclick="alternarDetalle()">
+                            Ver detalle completo
+                        </button>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Concepto</th>
+                                <th class="n">Estimado (base)</th>
+                                <th class="n">Real (registrado)</th>
+                                <th class="n">Variación</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody"></tbody>
+                    </table>
+                </div>
+
+                <div class="card cp">
+                    <h3>Estimado vs. real (L)</h3>
+                    <div id="graf"></div>
+                    <p class="nota-graf">
+                        Valores estimados tomados de <b>Ahorro_Reprocesos_Config</b>; valores reales calculados
+                        sumando los ajustes registrados en <b>Ahorro_Reprocesos_Movimientos</b>.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <div class="rep-footer">
+            <span>Responsable: <b>Gerencia de Administración y Finanzas</b></span>
+            <span><button id="btn-imp" class="p" type="button" onclick="window.print()">Imprimir / Exportar PDF</button></span>
+        </div>
+    </div>
+</div>
+
+<script>
+const CONFIGS = {{ configs_datos|tojson }};
+const MOVIMIENTOS = {{ movimientos_datos|tojson }};
+const $ = (id) => document.getElementById(id);
+let MOSTRAR_DETALLE = false;
+
+function esc(txt) {
+    const d = document.createElement("div");
+    d.textContent = txt ?? "";
+    return d.innerHTML;
+}
+
+function fh(s) {
+    const dt = new Date(s);
+    if (Number.isNaN(dt.getTime())) return "--";
+    return dt.toLocaleString("es-HN", {
+        day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit", hour12: false,
+    });
+}
+
+function dmy(s) { return s ? s.split("-").reverse().join("/") : ""; }
+function L(n) { return "L " + Math.round(n).toLocaleString("en-US"); }
+function L2(n) { return "L " + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function pc(n) { return `${n.toFixed(1)} %`; }
+function fmtMil(v) {
+    const sign = v < 0 ? "−" : "";
+    const abs = Math.abs(v);
+    if (abs >= 1000) return `${sign}${Math.round(abs / 1000)} mil`;
+    return `${sign}${Math.round(abs)}`;
+}
+function vari(estVal, realVal, esPct) {
+    const d = realVal - estVal;
+    const s = d > 0 ? "+" : d < 0 ? "−" : "";
+    const v = Math.abs(d);
+    if (esPct) return `${s}${v.toFixed(1)} %`;
+    return `${s}L ${Math.round(v).toLocaleString("en-US")}`;
+}
+
+$("gen").textContent = fh(new Date());
+
+function alternarDetalle() {
+    MOSTRAR_DETALLE = !MOSTRAR_DETALLE;
+    $("btn-toggle-detalle").textContent = MOSTRAR_DETALLE ? "Ver solo totales" : "Ver detalle completo";
+    $("titulo-tabla").textContent = MOSTRAR_DETALLE
+        ? "Detalle financiero completo"
+        : "Resumen financiero (totales)";
+    aplicar();
+}
+
+function pintarGrafico(est, real) {
+    const cats = ["Pérdida reproc.", "Ahorro bruto", "Costo SIIMU", "Ahorro neto"];
+    const series = [
+        { n: "Estimado (Config)", c: "#c9bdb2", v: [est.perdida, est.bruto, est.costo, est.neto] },
+        { n: "Real (Config + Mov.)", c: "#F88331", v: [real.perdida, real.bruto, real.costo, real.neto] },
+    ];
+    const maxVal = Math.max(...series.flatMap((s) => s.v.map((x) => Math.max(x, 0))), 1);
+    $("graf").innerHTML = `
+        <div class="gb">
+            ${cats.map((c, i) => `
+                <div class="grp">
+                    ${series.map((s) => {
+                        const val = s.v[i];
+                        const pctH = Math.max((Math.max(val, 0) / maxVal) * 84, 3);
+                        return `<div class="col" style="height:${pctH}%; background:${s.c}"><span>${esc(fmtMil(val))}</span></div>`;
+                    }).join("")}
+                </div>
+            `).join("")}
+        </div>
+        <div class="gl">${cats.map((c) => `<span>${esc(c)}</span>`).join("")}</div>
+        <div class="leg">
+            ${series.map((s) => `<span><span class="dot" style="background:${s.c}"></span>${esc(s.n)}</span>`).join("")}
+        </div>
+    `;
+}
+
+function actualizarPeriodo(cfg, desde, hasta) {
+    if (desde || hasta) {
+        $("per").textContent = (desde && hasta)
+            ? `${dmy(desde)} – ${dmy(hasta)}`
+            : (desde ? `Desde ${dmy(desde)}` : `Hasta ${dmy(hasta)}`);
+    } else if (cfg) {
+        $("per").textContent = `Año fiscal ${cfg.anio}`;
+    } else {
+        $("per").textContent = "Sin registros";
+    }
+}
+
+function aplicar(e) {
+    if (e) e.preventDefault();
+    const cfgId = $("f-cfg") ? $("f-cfg").value : "";
+    const desde = $("f-desde").value;
+    const hasta = $("f-hasta").value;
+    const cfg = CONFIGS.find((c) => c.id === cfgId) || CONFIGS[0] || null;
+
+    if (!cfg) {
+        $("graf").innerHTML = '<div class="vacio">No hay configuración en Ahorro_Reprocesos_Config.</div>';
+        $("tbody").innerHTML = '<tr><td colspan="4" class="vacio">No hay datos consolidados registrados.</td></tr>';
+        actualizarPeriodo(null, desde, hasta);
+        return;
+    }
+
+    const movs = MOVIMIENTOS.filter((m) => {
+        const f = (m.fecha || "").slice(0, 10);
+        return m.id_config === cfg.id
+            && (!desde || (f && f >= desde))
+            && (!hasta || (f && f <= hasta));
+    });
+
+    const deltaGasto = movs.reduce((s, m) => s + Number(m.gasto_cuadrillas_ahora || 0), 0);
+    const deltaPerdida = movs.reduce((s, m) => s + Number(m.perdida_reproceso_ahora || 0), 0);
+    const pctObj = Number(cfg.porcentaje_reduccion_obj || 0);
+    const costo = Number(cfg.costo_sistema_anual || 0);
+
+    const est = {
+        gasto: Number(cfg.gasto_cuadrillas_base || 0),
+        perdida: Number(cfg.perdida_reproceso_base || 0),
+        pct: pctObj,
+        costo,
+    };
+    est.bruto = est.perdida * (pctObj / 100);
+    est.neto = est.bruto - est.costo;
+    est.pctNeto = est.gasto > 0 ? (est.neto / est.gasto) * 100 : 0;
+
+    const real = {
+        gasto: est.gasto + deltaGasto,
+        perdida: est.perdida + deltaPerdida,
+        pct: pctObj,
+        costo,
+    };
+    real.bruto = real.perdida * (pctObj / 100);
+    real.neto = real.bruto - real.costo;
+    real.pctNeto = real.gasto > 0 ? (real.neto / real.gasto) * 100 : 0;
+
+    pintarGrafico(est, real);
+
+    const filaMoneda = (titulo, a, b, claseTr = "") => `
+        <tr class="${claseTr}">
+            <td><b>${esc(titulo)}</b></td>
+            <td class="n">${esc(L(a))}</td>
+            <td class="n">${esc(L(b))}</td>
+            <td class="n">${esc(vari(a, b, false))}</td>
+        </tr>`;
+
+    if (!MOSTRAR_DETALLE) {
+        // Tabla resumida: solo totales principales
+        $("tbody").innerHTML = [
+            filaMoneda("Gasto anual en cuadrillas", est.gasto, real.gasto),
+            filaMoneda("Pérdida por reprocesos", est.perdida, real.perdida),
+            filaMoneda("Ahorro bruto generado", est.bruto, real.bruto),
+            filaMoneda("Costo anual del sistema SIIMU", est.costo, real.costo),
+            filaMoneda("Ahorro neto obtenido", est.neto, real.neto, "tot-row"),
+        ].join("");
+    } else {
+        // Tabla grande completa: desglose por sección + movimientos individuales registrados
+        const movsGasto = movs.filter((m) => Number(m.gasto_cuadrillas_ahora || 0) !== 0);
+        const movsPerdida = movs.filter((m) => Number(m.perdida_reproceso_ahora || 0) !== 0);
+        const sec = (t) => `<tr class="sec"><td colspan="4">${esc(t)}</td></tr>`;
+        const subMov = (m, campo) => {
+            const monto = Number(m[campo] || 0);
+            const signo = monto > 0 ? "+" : monto < 0 ? "−" : "";
+            return `
+                <tr>
+                    <td class="sub2">${esc(m.concepto)}<small>${esc(m.id)} · ${esc(m.fecha_txt)}</small></td>
+                    <td class="n">--</td>
+                    <td class="n">${esc(signo + L2(Math.abs(monto)))}</td>
+                    <td class="n">${esc(vari(0, monto, false))}</td>
+                </tr>`;
+        };
+        const filaPct = (titulo, a, b) => `
+            <tr>
+                <td class="sub2">${esc(titulo)}</td>
+                <td class="n">${esc(pc(a))}</td>
+                <td class="n">${esc(pc(b))}</td>
+                <td class="n">${esc(vari(a, b, true))}</td>
+            </tr>`;
+
+        $("tbody").innerHTML = [
+            sec("1 · Gastos en cuadrillas"),
+            filaMoneda("Gasto anual en cuadrillas (total)", est.gasto, real.gasto),
+            `<tr><td class="sub2">Base anual configurada (${esc(cfg.id)})</td><td class="n">${esc(L2(est.gasto))}</td><td class="n">${esc(L2(est.gasto))}</td><td class="n">L 0</td></tr>`,
+            ...movsGasto.map((m) => subMov(m, "gasto_cuadrillas_ahora")),
+
+            sec("2 · Pérdidas por reprocesos"),
+            filaMoneda("Costo de viajes repetidos y reprocesos (total)", est.perdida, real.perdida),
+            `<tr><td class="sub2">Pérdida base configurada (${esc(cfg.id)})</td><td class="n">${esc(L2(est.perdida))}</td><td class="n">${esc(L2(est.perdida))}</td><td class="n">L 0</td></tr>`,
+            ...movsPerdida.map((m) => subMov(m, "perdida_reproceso_ahora")),
+
+            sec("3 · Ahorros brutos"),
+            filaMoneda("Ahorro bruto generado", est.bruto, real.bruto),
+            filaPct("Reducción objetivo de reprocesos", est.pct, real.pct),
+
+            sec("4 · Costo del sistema"),
+            filaMoneda("Costo anual del servicio SIIMU", est.costo, real.costo),
+
+            sec("5 · Ahorros netos"),
+            filaMoneda("Ahorro neto obtenido", est.neto, real.neto, "tot-row"),
+            filaPct("Ahorro neto / gasto en cuadrillas", est.pctNeto, real.pctNeto),
+        ].join("");
+    }
+
+    actualizarPeriodo(cfg, desde, hasta);
+}
+
+function limpiar() {
+    $("filtros").reset();
+    aplicar();
+}
+
+aplicar();
+</script>
+{% endblock %}
