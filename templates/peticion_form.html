@@ -70,14 +70,12 @@
                         </span>
                     </label>
 
-                    <label for="id_departamento">
-                        Departamento (autocompletado por categoría)
-                        <select id="id_departamento" name="id_departamento" required>
-                            <option value="">Se selecciona automáticamente con la categoría</option>
-                            {% for d in departamentos %}
-                            <option value="{{ d.id }}" {{ 'selected' if valores.id_departamento == d.id }}>{{ d.nombre }}</option>
-                            {% endfor %}
-                        </select>
+                    <label for="depto_vista">
+                        Departamento (automático según categoría)
+                        <input id="depto_vista" type="text" value="{{ valores.depto_nombre }}"
+                               placeholder="Se completa automáticamente al elegir la categoría"
+                               readonly disabled style="background:#f8fafc; font-weight:600; color:#1e293b; cursor:not-allowed;">
+                        <input id="id_departamento" name="id_departamento" type="hidden" value="{{ valores.id_departamento }}">
                         <span class="combo-id-sel {{ 'ok' if valores.id_departamento else '' }}" id="badge-id-depto">
                             ID departamento: <code>{{ valores.id_departamento or 'Sin seleccionar' }}</code>
                         </span>
@@ -90,18 +88,20 @@
                 <div class="form-grid-2">
                     <label for="nombre_denunciante">
                         Nombre del denunciante (opcional)
-                        <input id="nombre_denunciante" name="nombre_denunciante" type="text" maxlength="150"
-                               value="{{ valores.nombre_denunciante }}" placeholder="Puede quedar vacío"
+                        <input id="nombre_denunciante" name="nombre_denunciante" type="text" maxlength="120"
+                               value="{{ valores.nombre_denunciante }}" placeholder="Solo letras y espacios (puede quedar vacío)"
                                autocomplete="off" data-lpignore="true" data-1p-ignore="true"
                                data-bwignore="true" data-protonpass-ignore="true" data-form-type="other">
+                        <span class="campo-ayuda">Solo letras y espacios (sin números ni símbolos).</span>
                     </label>
 
                     <label for="contacto">
-                        Contacto (opcional)
-                        <input id="contacto" name="contacto" type="text" maxlength="150"
-                               value="{{ valores.contacto }}" placeholder="Teléfono o medio de contacto (puede quedar vacío)"
+                        Contacto / Teléfono (opcional)
+                        <input id="contacto" name="contacto" type="text" inputmode="numeric" maxlength="10"
+                               value="{{ valores.contacto }}" placeholder="Ej. 9960-2879 (8 dígitos)"
                                autocomplete="off" data-lpignore="true" data-1p-ignore="true"
                                data-bwignore="true" data-protonpass-ignore="true" data-form-type="other">
+                        <span class="campo-ayuda">Teléfono nacional de Honduras: exactamente 8 dígitos numéricos.</span>
                     </label>
                 </div>
             </div>
@@ -134,17 +134,18 @@
                 <div class="form-grid-2">
                     <label class="campo-full" for="referencia">
                         Referencia del lugar
-                        <textarea id="referencia" name="referencia" maxlength="255" rows="2"
+                        <textarea id="referencia" name="referencia" maxlength="150" rows="2"
                                   placeholder="Ej. Dos cuadras al norte del parque central, frente a la pulpería..."
                                   style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;">{{ valores.referencia }}</textarea>
-                        <span class="campo-ayuda">Máximo 255 caracteres.</span>
+                        <span class="campo-ayuda" id="cnt-ref">0 / 150 caracteres (si se ingresa, mínimo 5).</span>
                     </label>
 
                     <label class="campo-full" for="descripcion">
-                        Descripción de la queja
-                        <textarea id="descripcion" name="descripcion" rows="4"
+                        Descripción de la queja *
+                        <textarea id="descripcion" name="descripcion" maxlength="500" rows="4"
                                   placeholder="Detalle claramente el problema reportado por el ciudadano..."
                                   style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.descripcion }}</textarea>
+                        <span class="campo-ayuda" id="cnt-desc">0 / 500 caracteres · mínimo 10.</span>
                     </label>
                 </div>
             </div>
@@ -161,20 +162,19 @@
 <script>
 const CATEGORIAS_BD = {{ categorias|tojson }};
 const ZONAS_BD = {{ zonas|tojson }};
-const selDepto = document.getElementById("id_departamento");
+const vistaDepto = document.getElementById("depto_vista");
+const hidDepto = document.getElementById("id_departamento");
 const badgeDepto = document.getElementById("badge-id-depto");
 
-function actualizarDepto(deptoId) {
-    if (!selDepto) return;
-    selDepto.value = deptoId || "";
+function actualizarDepto(cat) {
+    const deptoId = cat ? (cat.depto_id || "") : "";
+    const deptoNom = cat ? (cat.depto || "") : "";
+    if (vistaDepto) vistaDepto.value = deptoNom;
+    if (hidDepto) hidDepto.value = deptoId;
     if (badgeDepto) {
-        const val = selDepto.value;
-        badgeDepto.classList.toggle("ok", Boolean(val));
-        badgeDepto.innerHTML = `ID departamento: <code>${val || "Sin seleccionar"}</code>`;
+        badgeDepto.classList.toggle("ok", Boolean(deptoId));
+        badgeDepto.innerHTML = `ID departamento: <code>${deptoId || "Sin seleccionar"}</code>`;
     }
-}
-if (selDepto) {
-    selDepto.addEventListener("change", () => actualizarDepto(selDepto.value));
 }
 
 function normTxt(txt) {
@@ -258,8 +258,21 @@ crearBuscador({
     datos: CATEGORIAS_BD,
     campoNombre: "nombre",
     vacioTexto: "No se encontraron categorías con ese nombre.",
-    alSeleccionar: (cat) => actualizarDepto(cat ? cat.depto_id : ""),
+    alSeleccionar: (cat) => actualizarDepto(cat),
 });
+
+// Contadores de caracteres en vivo
+const txtRefP = document.getElementById("referencia");
+const cntRefP = document.getElementById("cnt-ref");
+const txtDescP = document.getElementById("descripcion");
+const cntDescP = document.getElementById("cnt-desc");
+function syncContadoresP() {
+    if (txtRefP && cntRefP) cntRefP.textContent = `${txtRefP.value.length} / 150 caracteres (si se ingresa, mínimo 5).`;
+    if (txtDescP && cntDescP) cntDescP.textContent = `${txtDescP.value.length} / 500 caracteres · mínimo 10.`;
+}
+if (txtRefP) txtRefP.addEventListener("input", syncContadoresP);
+if (txtDescP) txtDescP.addEventListener("input", syncContadoresP);
+syncContadoresP();
 
 crearBuscador({
     inputId: "buscar-zona",

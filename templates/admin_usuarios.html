@@ -27,7 +27,7 @@
         </div>
         {% endif %}
 
-        <form method="post" autocomplete="off" data-form-type="other" novalidate>
+        <form method="post" id="form-usuario" autocomplete="off" data-form-type="other" novalidate>
             <div class="form-seccion">
                 <h3 class="form-seccion-titulo">1. Datos del usuario (dbo.Usuarios)</h3>
                 <div class="form-grid-2">
@@ -54,7 +54,7 @@
                         <input id="nombre" name="nombre" type="text" value="{{ valores.nombre }}" maxlength="120"
                                placeholder="Ej. Carlos" autocomplete="off" data-lpignore="true" data-1p-ignore="true"
                                data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
-                        <span class="campo-ayuda">Solo letras y espacios (mínimo 2 caracteres).</span>
+                        <span class="campo-ayuda" id="err-nombre">Solo letras y espacios (mínimo 2 caracteres, sin números).</span>
                     </label>
 
                     <label for="apellido">
@@ -62,7 +62,7 @@
                         <input id="apellido" name="apellido" type="text" value="{{ valores.apellido }}" maxlength="120"
                                placeholder="Ej. Mendoza" autocomplete="off" data-lpignore="true" data-1p-ignore="true"
                                data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
-                        <span class="campo-ayuda">Solo letras y espacios (mínimo 2 caracteres).</span>
+                        <span class="campo-ayuda" id="err-apellido">Solo letras y espacios (mínimo 2 caracteres, sin números).</span>
                     </label>
 
                     <label class="campo-full" for="correo">
@@ -70,7 +70,7 @@
                         <input id="correo" name="correo" type="text" inputmode="email" value="{{ valores.correo }}" maxlength="180"
                                placeholder="Ej. carlos.mendoza@ejemplo.com" autocomplete="off" data-lpignore="true" data-1p-ignore="true"
                                data-bwignore="true" data-protonpass-ignore="true" data-form-type="other" required>
-                        <span class="campo-ayuda">Debe ser un correo válido y terminar en <strong>.com</strong>.</span>
+                        <span class="campo-ayuda" id="err-correo">Debe contener letras (no solo números) y terminar en <strong>.com</strong>.</span>
                     </label>
                 </div>
             </div>
@@ -218,6 +218,66 @@ function sincronizarDeptoPorRol() {
 if (selRol) {
     selRol.addEventListener("change", sincronizarDeptoPorRol);
     sincronizarDeptoPorRol();
+}
+
+// Validación interactiva en tiempo real para Nombre, Apellido y Correo
+const formUsr = document.getElementById("form-usuario");
+const inpNom = document.getElementById("nombre");
+const inpApe = document.getElementById("apellido");
+const inpCor = document.getElementById("correo");
+const errNom = document.getElementById("err-nombre");
+const errApe = document.getElementById("err-apellido");
+const errCor = document.getElementById("err-correo");
+
+const RE_NOMBRE_JS = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ](?:[A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s'\-]{0,118}[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])?$/;
+const RE_CORREO_JS = /^[a-z0-9][a-z0-9._%+\-]{0,63}@[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?)*\.com$/;
+
+function validarNombreJS(inp, elMsg, etiqueta) {
+    const val = (inp.value || "").trim().replace(/\s+/g, " ");
+    const letras = (val.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g) || []).length;
+    let err = "";
+    if (val.length < 2) err = `${etiqueta} debe tener al menos 2 caracteres.`;
+    else if (!RE_NOMBRE_JS.test(val) || letras < 2) err = `${etiqueta} solo puede contener letras y espacios (sin números ni símbolos).`;
+    elMsg.textContent = err || "Solo letras y espacios (mínimo 2 caracteres, sin números).";
+    elMsg.style.color = err ? "#b0003a" : "";
+    inp.style.borderColor = err ? "#e8004b" : "";
+    return !err;
+}
+
+function validarCorreoJS() {
+    const val = (inpCor.value || "").trim().toLowerCase();
+    let err = "";
+    if (!val) {
+        err = "Ingrese el correo electrónico.";
+    } else if (val.includes("..") || !RE_CORREO_JS.test(val)) {
+        err = "Ingrese un correo válido que termine en .com (ej. nombre@ejemplo.com).";
+    } else {
+        const [local, dom] = val.split("@");
+        const domSinTld = dom.slice(0, -4);
+        if (!/[a-z]/.test(local)) err = "El correo no puede tener solo números antes de '@'.";
+        else if (!/[a-z]/.test(domSinTld)) err = "El dominio del correo debe contener letras válidas.";
+    }
+    errCor.textContent = err || "Debe contener letras (no solo números) y terminar en .com.";
+    errCor.style.color = err ? "#b0003a" : "";
+    inpCor.style.borderColor = err ? "#e8004b" : "";
+    return !err;
+}
+
+if (inpNom) inpNom.addEventListener("input", () => validarNombreJS(inpNom, errNom, "Nombre"));
+if (inpApe) inpApe.addEventListener("input", () => validarNombreJS(inpApe, errApe, "Apellido"));
+if (inpCor) inpCor.addEventListener("input", validarCorreoJS);
+if (formUsr) {
+    formUsr.addEventListener("submit", (e) => {
+        const okN = validarNombreJS(inpNom, errNom, "Nombre");
+        const okA = validarNombreJS(inpApe, errApe, "Apellido");
+        const okC = validarCorreoJS();
+        if (!okN || !okA || !okC) {
+            e.preventDefault();
+            if (!okN) inpNom.focus();
+            else if (!okA) inpApe.focus();
+            else inpCor.focus();
+        }
+    });
 }
 
 // Filtros instantáneos en la tabla de usuarios (departamento, nombre, ID)

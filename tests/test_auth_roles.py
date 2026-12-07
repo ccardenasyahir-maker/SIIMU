@@ -992,6 +992,10 @@ class CursorFalso:
             eid = params[0]
             e = next((x for x in self.estado["emergencias"] if x[0] == eid), None)
             self._resultados = [(e[0], e[1], e[2])] if e else []
+        elif "select id, fecha_inicio from dbo.emergencias where id = ?" in q:
+            eid = params[0]
+            e = next((x for x in self.estado["emergencias"] if x[0] == eid), None)
+            self._resultados = [(e[0], e[3])] if e else []
         elif "from dbo.emergencias where id = ?" in q:
             eid = params[0]
             e = next((x for x in self.estado["emergencias"] if x[0] == eid), None)
@@ -1300,8 +1304,22 @@ class PruebasLoginYRoles(unittest.TestCase):
         self.assertNotIn("por_auditar", items[0])
         self.assertNotIn("conteos", items[0])
 
-        # Bloqueado en cualquier apartado interno y en expediente de actividad
-        for ruta in ("/dashboards", "/reportes/1", "/rutas", "/peticiones", "/actividad/ACT-2026-000001", "/admin/procesos", "/admin/procesos/usuarios", "/inspector/nueva", "/empleado/registros"):
+        # El ciudadano SÍ puede ver todos los reportes de cualquier pin en modo solo lectura (sin editar nada)
+        r_act = self.client.get("/actividad/ACT-2026-000001")
+        self.assertEqual(r_act.status_code, 200)
+        html_act = r_act.get_data(as_text=True)
+        self.assertIn("DEN-2026-000001", html_act)
+        self.assertIn("<h3>Incidencias</h3>", html_act)
+        self.assertIn("<h3>Órdenes de trabajo</h3>", html_act)
+        self.assertIn("<h3>Auditorías</h3>", html_act)
+        self.assertNotIn("Actualizar estado", html_act)
+        self.assertNotIn("Crear orden de trabajo", html_act)
+        self.assertNotIn("Realizar auditoría", html_act)
+        self.assertNotIn("/editar", html_act)
+
+        # Bloqueado en cualquier apartado interno o acción de edición
+        self.assertEqual(self.client.post("/actividad/ACT-2026-000001/estado", data={"estado": "Terminado"}).status_code, 403)
+        for ruta in ("/dashboards", "/reportes/1", "/rutas", "/peticiones", "/admin/procesos", "/admin/procesos/usuarios", "/inspector/nueva", "/inspector/denuncia/DEN-2026-000001/editar", "/empleado/registros"):
             self.assertEqual(self.client.get(ruta).status_code, 403, ruta)
 
     def test_revalidacion_sesion_al_cambiar_rol_en_bd(self):
@@ -1489,11 +1507,11 @@ class PruebasLoginYRoles(unittest.TestCase):
         self.assertIn("Debe llenar el campo Nombre del evento", txt)
         self.assertIn("no puede ser anterior", txt)
 
-        # Crear con fecha pasada y fecha_fin vacía (NULL) -> EMR-2026-000001
+        # Crear con fecha_inicio automática del servidor y fecha_fin vacía (NULL) -> EMR-2026-000001
         r_ok = self.client.post("/admin/procesos/emergencias", data={
             "tipo": "RIO_ULUA",
             "nombre_evento": "Crecida histórica Ulúa",
-            "fecha_inicio": "2025-11-15T06:30",
+            "fecha_inicio": "2020-01-01T00:00",  # debe ignorarse; se toma fecha actual del servidor
             "fecha_fin": "",
             "zona_vulnerable_afectada": "Quebrada Seca",
         })
@@ -1501,18 +1519,29 @@ class PruebasLoginYRoles(unittest.TestCase):
         emr = self.estado_bd["emergencias"][-1]
         self.assertEqual(emr[0], "EMR-2026-000001")
         self.assertEqual(emr[1], "RIO_ULUA")
+        self.assertEqual(emr[3].year, datetime.now().year)  # fecha_inicio automática (no 2020)
         self.assertIsNone(emr[4])  # fecha_fin NULL
         self.assertEqual(emr[5], "Quebrada Seca")
 
-        # Editar luego para llenar fecha_fin
+        # Editar: rechaza fecha_fin anterior a fecha_inicio y acepta fecha_fin posterior conservando fecha_inicio original
+        fecha_ini_orig = emr[3]
+        r_fin_mal = self.client.post("/admin/procesos/emergencias/EMR-2026-000001/editar", data={
+            "tipo": "RIO_ULUA",
+            "nombre_evento": "Crecida histórica Ulúa",
+            "fecha_fin": (fecha_ini_orig - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
+            "zona_vulnerable_afectada": "Quebrada Seca",
+        })
+        self.assertEqual(r_fin_mal.status_code, 200)
+        self.assertIn("no puede ser anterior", r_fin_mal.get_data(as_text=True))
+
         r_edit = self.client.post("/admin/procesos/emergencias/EMR-2026-000001/editar", data={
             "tipo": "RIO_ULUA",
             "nombre_evento": "Crecida histórica Ulúa",
-            "fecha_inicio": "2025-11-15T06:30",
-            "fecha_fin": "2025-11-20T18:00",
+            "fecha_fin": (fecha_ini_orig + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M"),
             "zona_vulnerable_afectada": "Quebrada Seca",
         })
         self.assertEqual(r_edit.status_code, 302)
+        self.assertEqual(self.estado_bd["emergencias"][-1][3], fecha_ini_orig)
         self.assertIsNotNone(self.estado_bd["emergencias"][-1][4])
 
         # Bloqueo para roles no admin
@@ -1813,7 +1842,7 @@ class PruebasLoginYRoles(unittest.TestCase):
                 "descripcion": "",
                 "fotos": [
                     (io.BytesIO(b"fake-inc-1"), "bache1.jpg"),
-                    (io.BytesIO(b"fake-inc-2"), "bache2.webp"),
+                    (io.BytesIO(b"fake-inc-2"), "bache2.png"),
                 ],
             },
             content_type="multipart/form-data",
@@ -1926,7 +1955,8 @@ class PruebasLoginYRoles(unittest.TestCase):
             "lng": "-87.794900",
             "referencia": "Esquina catedral",
             "descripcion": "Bache profundo reportado por inspector",
-        })
+            "fotos": [(io.BytesIO(b"foto-odt-1"), "bache_odt.jpg")],
+        }, content_type="multipart/form-data")
         self.assertEqual(r_inc.status_code, 302)
 
         # Al ver el expediente de ACT-2026-000002 (sin denuncia), NO aparece el apartado de Denuncias
@@ -2324,7 +2354,8 @@ class PruebasLoginYRoles(unittest.TestCase):
             "lng": "-87.794900",
             "referencia": "Frente a plaza central",
             "descripcion": "Bache severo en avenida principal",
-        }).status_code, 302)
+            "fotos": [(io.BytesIO(b"foto-r2"), "bache_r2.png")],
+        }, content_type="multipart/form-data").status_code, 302)
 
         self.client.get("/salir")
         self._login("empleado", "valeria.herrera")
@@ -2467,7 +2498,8 @@ class PruebasLoginYRoles(unittest.TestCase):
             "lng": "-87.791100",
             "referencia": "Acceso principal",
             "descripcion": "Solicitud de proyecto en campo",
-        }).status_code, 302)
+            "fotos": [(io.BytesIO(b"foto-r5"), "proy_r5.jpg")],
+        }, content_type="multipart/form-data").status_code, 302)
 
         self.client.get("/salir")
         self._login("admin", "carlos.mendoza")
@@ -2724,6 +2756,121 @@ class PruebasLoginYRoles(unittest.TestCase):
         self.assertIn("RUA-2026-000001", html8)
         self.assertIn("/static/uploads/Derrumbe.PNG", html8)
         self.assertIn("/static/uploads/Lluvias.PNG", html8)
+
+    def test_validaciones_pdf_y_errores_reportados(self):
+        # 1. Usuarios: rechaza correo solo números, dominio solo números y nombre/apellido con números
+        self.assertEqual(self._login("admin", "carlos.mendoza").status_code, 302)
+        r_u1 = self.client.post("/admin/procesos/usuarios", data={
+            "rol": "Inspector",
+            "nombre": "Carlos123",
+            "apellido": "Mejia!",
+            "correo": "123456@gmail.com",
+            "usuario": "carlos.num",
+            "clave": "Password123",
+        })
+        self.assertEqual(r_u1.status_code, 200)
+        h_u1 = r_u1.get_data(as_text=True)
+        self.assertIn("solo puede contener letras", h_u1)
+        self.assertIn("únicamente por números", h_u1)
+
+        _, err_dom = datos.validar_correo_com("juan@12345.com")
+        self.assertIsNotNone(err_dom)
+
+        # 2. Inventario: unidad de medida es catálogo cerrado (<select>) y rechaza valores libres
+        html_inv = self.client.get("/admin/procesos/inventario").get_data(as_text=True)
+        self.assertIn('<select id="unidad_medida" name="unidad_medida"', html_inv)
+        r_inv_bad = self.client.post("/admin/procesos/inventario", data={
+            "nombre": "Clavos de acero",
+            "presentacion_cantidad": "5.00",
+            "unidad_medida": "CAJITAS_RARAS",
+        })
+        self.assertEqual(r_inv_bad.status_code, 200)
+        self.assertIn("catálogo cerrado", r_inv_bad.get_data(as_text=True))
+
+        # 3. Entrada #3 (Denuncia): departamento bloqueado (no editable), valida nombre, teléfono 8 dígitos y coords
+        html_pet = self.client.get("/peticiones/nueva").get_data(as_text=True)
+        self.assertIn('id="depto_vista"', html_pet)
+        self.assertNotIn('<select id="id_departamento"', html_pet)
+
+        r_den_bad = self.client.post("/peticiones/nueva", data={
+            "id_categoria": "CAT-2026-000011",
+            "id_zona": "ZON-2026-000001",
+            "id_departamento": "DEP-2026-000001",  # intento de cambiar depto (debe ignorarse)
+            "nombre_denunciante": "Juan 999",
+            "contacto": "12345",  # no son 8 dígitos
+            "lat": "0.000000",
+            "lng": "0.000000",
+            "referencia": "123",
+            "descripcion": "corto",
+        })
+        self.assertEqual(r_den_bad.status_code, 200)
+        h_den = r_den_bad.get_data(as_text=True)
+        self.assertIn("solo puede contener letras", h_den)
+        self.assertIn("8 dígitos", h_den)
+        self.assertIn("perímetro municipal", h_den)
+        self.assertIn("al menos 10 caracteres", h_den)
+
+        # Al guardar denuncia válida, ignora cualquier id_departamento alterado y usa el de la categoría
+        r_den_ok = self.client.post("/peticiones/nueva", data={
+            "id_categoria": "CAT-2026-000011",  # Obras Públicas -> DEP-2026-000003
+            "id_zona": "ZON-2026-000001",
+            "id_departamento": "DEP-2026-000001",  # manipulado -> debe ignorarse
+            "nombre_denunciante": "María Elena Flores",
+            "contacto": "99602879",
+            "lat": "15.401900",
+            "lng": "-87.795800",
+            "referencia": "Barrio El Centro frente al parque",
+            "descripcion": "Bache profundo en la calle principal afectando vehículos",
+        })
+        self.assertEqual(r_den_ok.status_code, 302)
+        den_creada = self.estado_bd["denuncias"][-1]
+        self.assertEqual(den_creada[5], "DEP-2026-000003")  # departamento derivado de categoría
+        self.assertEqual(den_creada[7], "9960-2879")
+
+        # 4. Entrada #1 (Incidencia): rechaza foto vacía 0 KB, extensión .txt, descripción < 20 chars y sin foto
+        self.client.get("/salir")
+        self._login("inspector", "mateo.vargas")
+        r_inc_txt = self.client.post("/inspector/nueva", data={
+            "es_emergencia": "no",
+            "id_categoria": "CAT-2026-000011",
+            "id_zona": "ZON-2026-000001",
+            "lat": "15.401900",
+            "lng": "-87.795800",
+            "referencia": "Frente a la escuela central",
+            "descripcion": "Descripción válida de prueba con más de veinte caracteres.",
+            "fotos": [(io.BytesIO(b"no-imagen"), "mal.txt")],
+        }, content_type="multipart/form-data")
+        self.assertEqual(r_inc_txt.status_code, 200)
+        self.assertIn(".jpg o .png", r_inc_txt.get_data(as_text=True))
+
+        r_inc_0kb = self.client.post("/inspector/nueva", data={
+            "es_emergencia": "no",
+            "id_categoria": "CAT-2026-000011",
+            "id_zona": "ZON-2026-000001",
+            "lat": "15.401900",
+            "lng": "-87.795800",
+            "referencia": "Frente a la escuela central",
+            "descripcion": "Descripción válida de prueba con más de veinte caracteres.",
+            "fotos": [(io.BytesIO(b""), "vacia.jpg")],
+        }, content_type="multipart/form-data")
+        self.assertEqual(r_inc_0kb.status_code, 200)
+        self.assertIn("vacío (0 KB)", r_inc_0kb.get_data(as_text=True))
+
+        # 5. Entrada #2 (Orden de trabajo): rechaza instrucciones < 10 chars y cantidad fuera de rango
+        self.client.get("/salir")
+        self._login("empleado", "valeria.herrera")
+        r_odt_bad = self.client.post("/empleado/actividad/ACT-2026-000001/orden-trabajo", data={
+            "id_cuadrilla": "CUA-2026-000001",
+            "instrucciones": "Corto",
+            "descripcion": "1234567",
+            "material_id": ["INV-2026-000001"],
+            "material_cantidad": ["50000"],
+        })
+        self.assertEqual(r_odt_bad.status_code, 200)
+        h_odt = r_odt_bad.get_data(as_text=True)
+        self.assertIn("al menos 10 caracteres", h_odt)
+        self.assertIn("texto descriptivo válido", h_odt)
+        self.assertIn("entre 1 y 10,000", h_odt)
 
 
 if __name__ == "__main__":

@@ -55,17 +55,19 @@
                     </label>
 
                     <label class="campo-full" for="instrucciones">
-                        Instrucciones para la cuadrilla
-                        <textarea id="instrucciones" name="instrucciones" rows="3"
-                                  placeholder="Indique los pasos técnicos y medidas a ejecutar en sitio..."
+                        Instrucciones técnicas para la cuadrilla *
+                        <textarea id="instrucciones" name="instrucciones" maxlength="1000" rows="3"
+                                  placeholder="Indique los pasos técnicos y medidas a ejecutar en sitio (mínimo 10 caracteres)..."
                                   style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.instrucciones }}</textarea>
+                        <span class="campo-ayuda" id="cnt-instr-odt">0 / 1000 caracteres · mínimo 10.</span>
                     </label>
 
                     <label class="campo-full" for="descripcion">
-                        Descripción del trabajo
-                        <textarea id="descripcion" name="descripcion" rows="3"
+                        Descripción del trabajo *
+                        <textarea id="descripcion" name="descripcion" maxlength="1000" rows="3"
                                   placeholder="Detalle el alcance del trabajo a realizar..."
                                   style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.descripcion }}</textarea>
+                        <span class="campo-ayuda" id="cnt-desc-odt">0 / 1000 caracteres · mínimo 5.</span>
                     </label>
                 </div>
             </div>
@@ -96,7 +98,7 @@
                     </label>
                     <label for="mat-cantidad">
                         Cantidad (entero)
-                        <input id="mat-cantidad" type="number" min="1" step="1" inputmode="numeric" placeholder="Ej. 4" autocomplete="off">
+                        <input id="mat-cantidad" type="number" min="1" max="10000" step="1" inputmode="numeric" placeholder="Ej. 4" autocomplete="off">
                     </label>
                     <button type="button" class="btn" id="btn-agregar-mat" style="height:38px; padding:0 16px; border-radius:10px; font-size:.86rem">+ Agregar</button>
                 </div>
@@ -258,8 +260,8 @@ btnAgregar.addEventListener("click", () => {
         return;
     }
     const cant = parseInt(inpCant.value, 10);
-    if (isNaN(cant) || cant <= 0 || String(cant) !== inpCant.value.trim()) {
-        alert("Ingrese una cantidad entera positiva (ej. 1, 2, 5).");
+    if (isNaN(cant) || cant <= 0 || cant > 10000 || String(cant) !== inpCant.value.trim()) {
+        alert("Ingrese una cantidad entera positiva entre 1 y 10,000.");
         return;
     }
     const id = selMat.value;
@@ -292,5 +294,18 @@ MATERIALES_PREVIOS.forEach((mp) => {
     }
 });
 renderizarTablaMateriales();
+
+// Contadores de caracteres en vivo para Instrucciones y Descripción
+const txtInstrOdt = document.getElementById("instrucciones");
+const cntInstrOdt = document.getElementById("cnt-instr-odt");
+const txtDescOdt = document.getElementById("descripcion");
+const cntDescOdt = document.getElementById("cnt-desc-odt");
+function syncContadoresOdt() {
+    if (txtInstrOdt && cntInstrOdt) cntInstrOdt.textContent = `${txtInstrOdt.value.length} / 1000 caracteres · mínimo 10.`;
+    if (txtDescOdt && cntDescOdt) cntDescOdt.textContent = `${txtDescOdt.value.length} / 1000 caracteres · mínimo 5.`;
+}
+if (txtInstrOdt) txtInstrOdt.addEventListener("input", syncContadoresOdt);
+if (txtDescOdt) txtDescOdt.addEventListener("input", syncContadoresOdt);
+syncContadoresOdt();
 </script>
 {% endblock %}

@@ -6,6 +6,7 @@ const ENLACES = {
     admin: ["/actividad/", "Ver reportes"],
     inspector: ["/actividad/", "Ver reportes"],
     empleado: ["/actividad/", "Ver reportes"],
+    ciudadano: ["/actividad/", "Ver reportes"],
 };
 
 // El control de zoom va a la derecha: la lupa del admin ocupa la esquina izquierda

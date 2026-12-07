@@ -54,14 +54,13 @@
 
                     <label for="unidad_medida">
                         Unidad de medida *
-                        <div class="combo-wrap">
-                            <input id="unidad_medida" name="unidad_medida" type="text" value="{{ valores.unidad_medida }}" maxlength="50"
-                                   placeholder="Ej. KG, M3, L, M..." autocomplete="off"
-                                   data-lpignore="true" data-1p-ignore="true" data-bwignore="true"
-                                   data-protonpass-ignore="true" data-form-type="other" required>
-                            <div class="combo-lista" id="lista-unidades" hidden></div>
-                        </div>
-                        <span class="campo-ayuda">Se guarda en mayúsculas (<code>VARCHAR(50)</code>), ej. KG, M3, L, M, UND.</span>
+                        <select id="unidad_medida" name="unidad_medida" required>
+                            <option value="">Seleccione una unidad del catálogo</option>
+                            {% for u in unidades_catalogo %}
+                            <option value="{{ u }}" {{ 'selected' if valores.unidad_medida == u }}>{{ u }}</option>
+                            {% endfor %}
+                        </select>
+                        <span class="campo-ayuda">Catálogo cerrado de unidades válidas (<code>dbo.Inventario.Unidad_medida</code>).</span>
                     </label>
                 </div>
             </div>
@@ -136,36 +135,6 @@
 </section>
 
 <script>
-const UNIDADES_SUG = {{ unidades_sugeridas|tojson }};
-const inpUni = document.getElementById("unidad_medida");
-const listaUni = document.getElementById("lista-unidades");
-
-function renderUnidades() {
-    const q = (inpUni.value || "").trim().toUpperCase();
-    const matches = UNIDADES_SUG.filter((u) => !q || u.includes(q));
-    listaUni.innerHTML = "";
-    if (!matches.length) {
-        listaUni.hidden = true;
-        return;
-    }
-    matches.forEach((u) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "combo-opcion";
-        b.innerHTML = `<strong>${u}</strong>`;
-        b.addEventListener("mousedown", (ev) => {
-            ev.preventDefault();
-            inpUni.value = u;
-            listaUni.hidden = true;
-        });
-        listaUni.appendChild(b);
-    });
-    listaUni.hidden = false;
-}
-inpUni.addEventListener("focus", renderUnidades);
-inpUni.addEventListener("input", renderUnidades);
-inpUni.addEventListener("blur", () => setTimeout(() => { listaUni.hidden = true; }, 120));
-
 const fNom = document.getElementById("f-inv-nombre");
 const fUni = document.getElementById("f-inv-unidad");
 const fId = document.getElementById("f-inv-id");

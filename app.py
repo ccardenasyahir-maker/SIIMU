@@ -20,7 +20,8 @@ app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # fotos de hasta 16 MB
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
-EXTENSIONES_FOTO = {".jpg", ".jpeg", ".png", ".webp"}
+EXTENSIONES_FOTO = {".jpg", ".jpeg", ".png"}
+MAX_BYTES_FOTO = 10 * 1024 * 1024  # máximo 10 MB por archivo
 
 ROLES = {
     "admin": "Administrador",
@@ -156,12 +157,19 @@ def _guardar_foto(archivo):
 
 
 def _guardar_fotos_multiples(archivos):
-    """Guarda múltiples fotos en static/uploads y devuelve (['uploads/...'], error)."""
+    """Guarda múltiples fotos en static/uploads validando formato (.jpg/.png) y peso (>0 KB y <=10 MB)."""
     validos = [a for a in (archivos or []) if a and a.filename]
     for a in validos:
         ext = os.path.splitext(a.filename)[1].lower()
         if ext not in EXTENSIONES_FOTO:
-            return [], f"El archivo '{a.filename}' no es válido. Solo se permiten fotos JPG, PNG o WEBP."
+            return [], f"El archivo '{a.filename}' no es válido. Solo se permiten imágenes .jpg o .png."
+        a.stream.seek(0, os.SEEK_END)
+        tam = a.stream.tell()
+        a.stream.seek(0)
+        if tam <= 0:
+            return [], f"El archivo '{a.filename}' está vacío (0 KB). Seleccione una imagen válida."
+        if tam > MAX_BYTES_FOTO:
+            return [], f"El archivo '{a.filename}' supera el máximo permitido de 10 MB."
 
     rutas = []
     carpeta = os.path.join(app.static_folder, "uploads")
@@ -340,7 +348,7 @@ def api_incidencias():
 
 
 @app.route("/actividad/<aid>")
-@rol_requerido("admin", "inspector", "empleado")
+@rol_requerido("admin", "inspector", "empleado", "ciudadano")
 def actividad_detalle(aid):
     act = datos.obtener_actividad_completa_bd(aid) or abort(404)
     if session["rol"] == "empleado" and datos._normalizar_texto(act["depto"]) != datos._normalizar_texto(session.get("depto")):
@@ -624,12 +632,14 @@ def peticiones():
 def peticion_nueva():
     errores = []
     ahora_vista = datetime.now().strftime("%d/%m/%Y %H:%M")
+    categorias = datos.listar_categorias_bd()
     valores = {
         "id_categoria": "",
         "categoria_nombre": "",
         "id_zona": "",
         "zona_nombre": "",
         "id_departamento": "",
+        "depto_nombre": "",
         "nombre_denunciante": "",
         "contacto": "",
         "lat": "",
@@ -639,12 +649,15 @@ def peticion_nueva():
     }
     if request.method == "POST":
         f = request.form
+        cat_id = f.get("id_categoria", "").strip()
+        cat_sel = next((c for c in categorias if c["id"] == cat_id), None)
         valores = {
-            "id_categoria": f.get("id_categoria", "").strip(),
+            "id_categoria": cat_id,
             "categoria_nombre": f.get("categoria_nombre", "").strip(),
             "id_zona": f.get("id_zona", "").strip(),
             "zona_nombre": f.get("zona_nombre", "").strip(),
-            "id_departamento": f.get("id_departamento", "").strip(),
+            "id_departamento": cat_sel["depto_id"] if cat_sel else "",
+            "depto_nombre": cat_sel["depto"] if cat_sel else "",
             "nombre_denunciante": f.get("nombre_denunciante", "").strip(),
             "contacto": f.get("contacto", "").strip(),
             "lat": f.get("lat", "").strip(),
@@ -674,7 +687,7 @@ def peticion_nueva():
     return render_template(
         "peticion_form.html",
         ahora_vista=ahora_vista,
-        categorias=datos.listar_categorias_bd(),
+        categorias=categorias,
         zonas=datos.listar_zonas_bd(),
         departamentos=datos.listar_departamentos_bd(),
         valores=valores,
@@ -1230,10 +1243,12 @@ def admin_cuadrillas_editar(cid):
 @solo_admin
 def admin_emergencias():
     errores = []
+    ahora = datetime.now()
+    ahora_min = ahora.strftime("%Y-%m-%dT%H:%M")
+    ahora_vista = ahora.strftime("%d/%m/%Y %H:%M")
     valores = {
         "tipo": "",
         "nombre_evento": "",
-        "fecha_inicio": datetime.now().strftime("%Y-%m-%dT%H:%M"),
         "fecha_fin": "",
         "zona_vulnerable_afectada": "",
     }
@@ -1241,14 +1256,13 @@ def admin_emergencias():
         valores = {
             "tipo": request.form.get("tipo", "").strip(),
             "nombre_evento": request.form.get("nombre_evento", "").strip(),
-            "fecha_inicio": request.form.get("fecha_inicio", "").strip(),
             "fecha_fin": request.form.get("fecha_fin", "").strip(),
             "zona_vulnerable_afectada": request.form.get("zona_vulnerable_afectada", "").strip(),
         }
         creada, errores = datos.crear_emergencia_bd(
             valores["tipo"],
             valores["nombre_evento"],
-            valores["fecha_inicio"],
+            None,
             valores["fecha_fin"],
             valores["zona_vulnerable_afectada"],
         )
@@ -1261,6 +1275,8 @@ def admin_emergencias():
         tipos=datos.TIPOS_EMERGENCIA,
         zonas=datos.listar_zonas_bd(),
         emergencias=datos.listar_emergencias_bd(),
+        fecha_inicio_vista=ahora_vista,
+        fecha_fin_min=ahora_min,
         valores=valores,
         errores=errores,
         editando=None,
@@ -1275,7 +1291,6 @@ def admin_emergencias_editar(eid):
     valores = {
         "tipo": editando["tipo"],
         "nombre_evento": editando["nombre_evento"],
-        "fecha_inicio": editando["fecha_inicio_input"],
         "fecha_fin": editando["fecha_fin_input"],
         "zona_vulnerable_afectada": editando["zona"],
     }
@@ -1283,7 +1298,6 @@ def admin_emergencias_editar(eid):
         valores = {
             "tipo": request.form.get("tipo", "").strip(),
             "nombre_evento": request.form.get("nombre_evento", "").strip(),
-            "fecha_inicio": request.form.get("fecha_inicio", "").strip(),
             "fecha_fin": request.form.get("fecha_fin", "").strip(),
             "zona_vulnerable_afectada": request.form.get("zona_vulnerable_afectada", "").strip(),
         }
@@ -1291,7 +1305,7 @@ def admin_emergencias_editar(eid):
             eid,
             valores["tipo"],
             valores["nombre_evento"],
-            valores["fecha_inicio"],
+            None,
             valores["fecha_fin"],
             valores["zona_vulnerable_afectada"],
         )
@@ -1304,6 +1318,8 @@ def admin_emergencias_editar(eid):
         tipos=datos.TIPOS_EMERGENCIA,
         zonas=datos.listar_zonas_bd(),
         emergencias=datos.listar_emergencias_bd(),
+        fecha_inicio_vista=editando["fecha_inicio_txt"],
+        fecha_fin_min=editando["fecha_inicio_input"],
         valores=valores,
         errores=errores,
         editando=editando,
@@ -1418,12 +1434,12 @@ def admin_inventario():
 
     inventario = datos.listar_inventario_bd()
     unidades_existentes = sorted({item["unidad"] for item in inventario if item["unidad"]})
-    unidades_sugeridas = sorted(set(datos.UNIDADES_MEDIDA_SUGERIDAS) | set(unidades_existentes))
+    unidades_catalogo = list(datos.UNIDADES_MEDIDA_CATALOGO)
     return render_template(
         "admin_inventario.html",
         inventario=inventario,
         unidades_existentes=unidades_existentes,
-        unidades_sugeridas=unidades_sugeridas,
+        unidades_catalogo=unidades_catalogo,
         valores=valores,
         errores=errores,
         editando=None,
@@ -1458,12 +1474,12 @@ def admin_inventario_editar(inv_id):
 
     inventario = datos.listar_inventario_bd()
     unidades_existentes = sorted({item["unidad"] for item in inventario if item["unidad"]})
-    unidades_sugeridas = sorted(set(datos.UNIDADES_MEDIDA_SUGERIDAS) | set(unidades_existentes))
+    unidades_catalogo = list(datos.UNIDADES_MEDIDA_CATALOGO)
     return render_template(
         "admin_inventario.html",
         inventario=inventario,
         unidades_existentes=unidades_existentes,
-        unidades_sugeridas=unidades_sugeridas,
+        unidades_catalogo=unidades_catalogo,
         valores=valores,
         errores=errores,
         editando=editando,

@@ -86,7 +86,8 @@
 
                     <label for="depto_auto">
                         Departamento (automático según categoría)
-                        <input id="depto_auto" type="text" value="{{ valores.depto_nombre }}" placeholder="Se autocompleta al elegir categoría" readonly>
+                        <input id="depto_auto" type="text" value="{{ valores.depto_nombre }}" placeholder="Se autocompleta al elegir categoría"
+                               readonly disabled style="background:#f8fafc; font-weight:600; color:#1e293b; cursor:not-allowed;">
                         <input id="id_departamento" name="id_departamento" type="hidden" value="{{ valores.id_departamento }}">
                         <span class="combo-id-sel {{ 'ok' if valores.id_departamento else '' }}" id="badge-id-depto">
                             ID departamento: <code>{{ valores.id_departamento or 'Sin seleccionar' }}</code>
@@ -135,25 +136,25 @@
                 <h3 class="form-seccion-titulo">4. Referencia, descripción y evidencia fotográfica</h3>
                 <div class="form-grid-2">
                     <label class="campo-full" for="referencia">
-                        Referencia del lugar
-                        <textarea id="referencia" name="referencia" maxlength="255" rows="2"
+                        Referencia / Dirección *
+                        <textarea id="referencia" name="referencia" maxlength="150" rows="2"
                                   placeholder="Ej. Frente a la esquina sur del parque, poste #14..."
                                   style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.referencia }}</textarea>
-                        <span class="campo-ayuda">Campo obligatorio (máximo 255 caracteres).</span>
+                        <span class="campo-ayuda" id="cnt-ref-inc">0 / 150 caracteres · mínimo 5.</span>
                     </label>
 
                     <label class="campo-full" for="descripcion">
-                        Descripción de la incidencia
-                        <textarea id="descripcion" name="descripcion" rows="4"
-                                  placeholder="Detalle lo observado en sitio..."
+                        Detalles / Descripción de la incidencia *
+                        <textarea id="descripcion" name="descripcion" maxlength="500" rows="4"
+                                  placeholder="Detalle lo observado en sitio (mínimo 20 caracteres)..."
                                   style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;" required>{{ valores.descripcion }}</textarea>
-                        <span class="campo-ayuda">Campo obligatorio.</span>
+                        <span class="campo-ayuda" id="cnt-desc-inc">0 / 500 caracteres · mínimo 20.</span>
                     </label>
 
                     <label class="campo-full" for="fotos">
-                        Fotos de evidencia (puede seleccionar varias imágenes)
-                        <input id="fotos" name="fotos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
-                        <span class="campo-ayuda">Se guardarán en <code>dbo.Incidencias_Fotos</code> (IFT-2026-000XXX).</span>
+                        Evidencia fotográfica * (puede seleccionar varias imágenes)
+                        <input id="fotos" name="fotos" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple required>
+                        <span class="campo-ayuda" id="ayuda-fotos">Solo imágenes .jpg o .png · mayor a 0 KB y máximo 10 MB por archivo. Se guardan en <code>dbo.Incidencias_Fotos</code>.</span>
                         <div class="fotos-galeria" id="preview-fotos"></div>
                     </label>
                 </div>
@@ -304,20 +305,47 @@ if (btnUbic) {
     });
 }
 
-// Vista previa múltiple de fotos
+// Contadores en tiempo real y validación de fotos (.jpg/.png, >0 KB y <=10 MB)
+const txtRefInc = document.getElementById("referencia");
+const cntRefInc = document.getElementById("cnt-ref-inc");
+const txtDescInc = document.getElementById("descripcion");
+const cntDescInc = document.getElementById("cnt-desc-inc");
+function syncContadoresInc() {
+    if (txtRefInc && cntRefInc) cntRefInc.textContent = `${txtRefInc.value.length} / 150 caracteres · mínimo 5.`;
+    if (txtDescInc && cntDescInc) cntDescInc.textContent = `${txtDescInc.value.length} / 500 caracteres · mínimo 20.`;
+}
+if (txtRefInc) txtRefInc.addEventListener("input", syncContadoresInc);
+if (txtDescInc) txtDescInc.addEventListener("input", syncContadoresInc);
+syncContadoresInc();
+
+// Vista previa múltiple de fotos con validación de formato y tamaño
 const inpFotos = document.getElementById("fotos");
 const galeria = document.getElementById("preview-fotos");
+const ayudaFotos = document.getElementById("ayuda-fotos");
 if (inpFotos && galeria) {
     inpFotos.addEventListener("change", () => {
         galeria.innerHTML = "";
+        let errorArchivo = "";
         Array.from(inpFotos.files || []).forEach((file) => {
-            if (!file.type.startsWith("image/")) return;
+            const extOk = /\.(jpe?g|png)$/i.test(file.name);
+            if (!extOk) {
+                errorArchivo = `El archivo "${file.name}" no es válido. Solo imágenes .jpg o .png.`;
+                return;
+            }
+            if (file.size <= 0 || file.size > 10 * 1024 * 1024) {
+                errorArchivo = `El archivo "${file.name}" debe pesar más de 0 KB y máximo 10 MB.`;
+                return;
+            }
             const img = document.createElement("img");
             img.className = "foto-thumb";
             img.alt = file.name;
             img.src = URL.createObjectURL(file);
             galeria.appendChild(img);
         });
+        if (ayudaFotos) {
+            ayudaFotos.style.color = errorArchivo ? "#b0003a" : "";
+            ayudaFotos.textContent = errorArchivo || "Solo imágenes .jpg o .png · mayor a 0 KB y máximo 10 MB por archivo.";
+        }
     });
 }
 </script>

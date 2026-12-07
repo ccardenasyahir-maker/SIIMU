@@ -129,13 +129,19 @@ ESTADOS_AUDITORIA = ["Trabajando", "Terminado"]
 
 TIPOS_EMERGENCIA = ["COMUN", "MAQUINARIA", "RIO_ULUA"]
 
-_RE_NOMBRE = re.compile(r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s'\-\.]{1,119}$")
+_RE_NOMBRE = re.compile(r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ](?:[A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s'\-]{0,118}[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])?$")
 _RE_CORREO_COM = re.compile(r"^[a-z0-9][a-z0-9._%+\-]{0,63}@[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?)*\.com$")
 _RE_USUARIO = re.compile(r"^[a-z0-9][a-z0-9._\-]{2,119}$")
 
+# Perímetro geográfico válido para El Progreso, Yoro y zonas aledañas
+LAT_MIN_MUNICIPIO = Decimal("15.10")
+LAT_MAX_MUNICIPIO = Decimal("15.65")
+LNG_MIN_MUNICIPIO = Decimal("-88.15")
+LNG_MAX_MUNICIPIO = Decimal("-87.45")
+
 
 def validar_nombre_persona(texto, etiqueta="Nombre"):
-    """Valida que nombre o apellido sea un VARCHAR coherente (solo letras y separadores válidos)."""
+    """Valida que nombre o apellido contenga únicamente letras y espacios (sin números ni símbolos)."""
     limpio = " ".join((texto or "").strip().split())
     if len(limpio) < 2:
         return None, f"{etiqueta} debe tener al menos 2 caracteres."
@@ -143,13 +149,13 @@ def validar_nombre_persona(texto, etiqueta="Nombre"):
         return None, f"{etiqueta} no puede exceder 120 caracteres."
     if not _RE_NOMBRE.fullmatch(limpio) or sum(c.isalpha() for c in limpio) < 2:
         return None, f"{etiqueta} solo puede contener letras y espacios (sin números ni símbolos inválidos)."
-    if any(seq in limpio for seq in ("--", "''", "..")):
-        return None, f"{etiqueta} contiene signos repetidos no válidos."
+    if any(seq in limpio for seq in ("--", "''", " -", "- ", " '", "' ")):
+        return None, f"{etiqueta} contiene signos repetidos o mal ubicados."
     return limpio, None
 
 
 def validar_correo_com(texto):
-    """Valida formato de correo electrónico y exige que termine en .com."""
+    """Valida formato de correo electrónico terminado en .com y rechaza usuarios/dominios solo numéricos."""
     limpio = (texto or "").strip().lower()
     if not limpio:
         return None, "Ingrese el correo electrónico."
@@ -157,7 +163,62 @@ def validar_correo_com(texto):
         return None, "El correo electrónico no puede exceder 180 caracteres."
     if ".." in limpio or not _RE_CORREO_COM.fullmatch(limpio):
         return None, "Ingrese un correo válido que termine en .com (ej. nombre@ejemplo.com)."
+    local, dominio = limpio.split("@", 1)
+    if not any(c.isalpha() for c in local):
+        return None, "El correo electrónico no puede estar compuesto únicamente por números antes de '@'."
+    dom_sin_tld = dominio[:-4]  # quitar '.com'
+    if not any(c.isalpha() for c in dom_sin_tld):
+        return None, "El dominio del correo electrónico debe contener letras válidas (ej. ejemplo.com)."
     return limpio, None
+
+
+def validar_telefono_hn(texto, obligatorio=False):
+    """Valida teléfono nacional de Honduras: exactamente 8 dígitos numéricos (ej. 9960-2879 o 99602879)."""
+    raw = (texto or "").strip()
+    if not raw:
+        if obligatorio:
+            return None, "Ingrese el número de contacto (8 dígitos numéricos)."
+        return None, None
+    if not re.fullmatch(r"[0-9\-\s]+", raw):
+        return None, "El contacto debe ser un teléfono numérico de 8 dígitos (sin letras ni símbolos)."
+    digitos = re.sub(r"[\s\-]", "", raw)
+    if len(digitos) != 8 or not digitos.isdigit():
+        return None, "El número de contacto debe tener exactamente 8 dígitos (teléfono nacional de Honduras)."
+    return f"{digitos[:4]}-{digitos[4:]}", None
+
+
+def validar_texto_descriptivo(texto, etiqueta, min_len=5, max_len=500, obligatorio=True):
+    """Valida longitud y composición de textos (impide cadenas solo de espacios, números o símbolos)."""
+    limpio = " ".join((texto or "").strip().split())
+    if not limpio:
+        if obligatorio:
+            return None, f"{etiqueta} es obligatorio (entre {min_len} y {max_len} caracteres)."
+        return None, None
+    if len(limpio) < min_len:
+        return None, f"{etiqueta} debe tener al menos {min_len} caracteres."
+    if len(limpio) > max_len:
+        return None, f"{etiqueta} no puede exceder {max_len} caracteres."
+    if sum(c.isalpha() for c in limpio) < 3:
+        return None, f"{etiqueta} debe contener texto descriptivo válido con letras."
+    return limpio, None
+
+
+def validar_coordenadas_municipio(lat_txt, lng_txt):
+    """Valida que Latitud y Longitud sean numéricas y estén dentro del perímetro de El Progreso, Yoro."""
+    errores = []
+    lat_dec, err = _parsear_coordenada(lat_txt, -90, 90, "latitud")
+    if err:
+        errores.append(err)
+    lng_dec, err = _parsear_coordenada(lng_txt, -180, 180, "longitud")
+    if err:
+        errores.append(err)
+    if not errores:
+        if not (LAT_MIN_MUNICIPIO <= lat_dec <= LAT_MAX_MUNICIPIO and LNG_MIN_MUNICIPIO <= lng_dec <= LNG_MAX_MUNICIPIO):
+            errores.append(
+                "Las coordenadas GPS deben ubicarse dentro del perímetro municipal de El Progreso, Yoro "
+                f"(Latitud {LAT_MIN_MUNICIPIO} a {LAT_MAX_MUNICIPIO}, Longitud {LNG_MIN_MUNICIPIO} a {LNG_MAX_MUNICIPIO})."
+            )
+    return lat_dec, lng_dec, errores
 
 
 def validar_nombre_usuario(texto):
@@ -1014,7 +1075,7 @@ def obtener_emergencia_bd(eid):
         raise db.ErrorConexionBD(f"Error al consultar emergencia: {exc}") from exc
 
 
-def _validar_datos_emergencia(tipo, nombre_evento, fecha_inicio, fecha_fin, zona):
+def _validar_datos_emergencia(tipo, nombre_evento, fecha_inicio_dt, fecha_fin, zona):
     errores = []
     tipo_limpio = (tipo or "").strip().upper()
     if tipo_limpio not in TIPOS_EMERGENCIA:
@@ -1024,25 +1085,28 @@ def _validar_datos_emergencia(tipo, nombre_evento, fecha_inicio, fecha_fin, zona
     if err:
         errores.append(err)
 
-    fi_dt, err = _parsear_fecha_hora(fecha_inicio, "fecha de inicio", obligatorio=True)
-    if err:
-        errores.append(err)
-
     ff_dt, err = _parsear_fecha_hora(fecha_fin, "fecha de fin", obligatorio=False)
     if err:
         errores.append(err)
 
-    if fi_dt and ff_dt and ff_dt < fi_dt:
-        errores.append("La fecha de fin no puede ser anterior a la fecha de inicio.")
+    if fecha_inicio_dt and ff_dt:
+        inicio_min = fecha_inicio_dt.replace(second=0, microsecond=0)
+        if ff_dt < inicio_min:
+            errores.append("La fecha de fin no puede ser anterior a la fecha de inicio.")
 
     zona_limpia = (zona or "").strip() or None
-    return (tipo_limpio, nombre_ok, fi_dt, ff_dt, zona_limpia), errores
+    return (tipo_limpio, nombre_ok, fecha_inicio_dt, ff_dt, zona_limpia), errores
 
 
 def crear_emergencia_bd(tipo, nombre_evento, fecha_inicio, fecha_fin, zona):
-    """Valida e inserta una emergencia en dbo.Emergencias con ID EMR-2026-000XXX."""
+    """
+    Valida e inserta una emergencia en dbo.Emergencias con ID EMR-2026-000XXX.
+    La fecha de inicio siempre se captura automáticamente del servidor al crear la entrada;
+    solo fecha_fin es editable (>= fecha de inicio).
+    """
+    fi_ahora = datetime.now()
     (tipo_ok, nombre_ok, fi_dt, ff_dt, zona_ok), errores = _validar_datos_emergencia(
-        tipo, nombre_evento, fecha_inicio, fecha_fin, zona
+        tipo, nombre_evento, fi_ahora, fecha_fin, zona
     )
     if errores:
         return None, errores
@@ -1086,20 +1150,26 @@ def crear_emergencia_bd(tipo, nombre_evento, fecha_inicio, fecha_fin, zona):
 
 
 def actualizar_emergencia_bd(eid, tipo, nombre_evento, fecha_inicio, fecha_fin, zona):
-    """Actualiza una emergencia existente (permite completar fecha_fin o corregir datos)."""
+    """Actualiza una emergencia existente conservando su fecha_inicio original; permite editar fecha_fin (>= fecha_inicio)."""
     eid_limpio = (eid or "").strip()
-    (tipo_ok, nombre_ok, fi_dt, ff_dt, zona_ok), errores = _validar_datos_emergencia(
-        tipo, nombre_evento, fecha_inicio, fecha_fin, zona
-    )
-    if errores:
-        return None, errores
-
     try:
         with db.conexion() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT 1 FROM dbo.Emergencias WHERE id = ?", (eid_limpio,))
-            if not cur.fetchone():
+            cur.execute("SELECT id, fecha_inicio FROM dbo.Emergencias WHERE id = ?", (eid_limpio,))
+            fila_em = cur.fetchone()
+            if not fila_em:
                 return None, ["La emergencia seleccionada no existe en la base de datos."]
+
+            fi_original = fila_em[1]
+            if not isinstance(fi_original, datetime):
+                fi_original, _ = _parsear_fecha_hora(str(fi_original or ""), "fecha de inicio", obligatorio=False)
+                fi_original = fi_original or datetime.now()
+
+            (tipo_ok, nombre_ok, fi_dt, ff_dt, zona_ok), errores = _validar_datos_emergencia(
+                tipo, nombre_evento, fi_original, fecha_fin, zona
+            )
+            if errores:
+                return None, errores
 
             if zona_ok:
                 cur.execute("SELECT Nombre FROM dbo.Zonas WHERE Nombre = ?", (zona_ok,))
@@ -1431,28 +1501,28 @@ def crear_denuncia_bd(
 
     depto_id = (id_departamento or "").strip()
 
-    nombre_limpio = " ".join((nombre_denunciante or "").strip().split()) or None
-    if nombre_limpio and len(nombre_limpio) > 150:
-        errores.append("El nombre del denunciante no puede exceder 150 caracteres.")
+    nombre_raw = (nombre_denunciante or "").strip()
+    if nombre_raw:
+        nombre_limpio, err = validar_nombre_persona(nombre_raw, "Nombre del denunciante")
+        if err:
+            errores.append(err)
+    else:
+        nombre_limpio = None
 
-    contacto_limpio = " ".join((contacto or "").strip().split()) or None
-    if contacto_limpio and len(contacto_limpio) > 150:
-        errores.append("El contacto no puede exceder 150 caracteres.")
-
-    lat_dec, err = _parsear_coordenada(lat_txt, -90, 90, "latitud")
-    if err:
-        errores.append(err)
-    lng_dec, err = _parsear_coordenada(lng_txt, -180, 180, "longitud")
+    contacto_limpio, err = validar_telefono_hn(contacto, obligatorio=False)
     if err:
         errores.append(err)
 
-    ref_limpia = (referencia or "").strip() or None
-    if ref_limpia and len(ref_limpia) > 255:
-        errores.append("La referencia no puede exceder 255 caracteres.")
+    lat_dec, lng_dec, errs_coord = validar_coordenadas_municipio(lat_txt, lng_txt)
+    errores.extend(errs_coord)
 
-    desc_limpia = (descripcion or "").strip()
-    if len(desc_limpia) < 5:
-        errores.append("Describa los detalles de la queja (mínimo 5 caracteres).")
+    ref_limpia, err = validar_texto_descriptivo(referencia, "La referencia del lugar", min_len=5, max_len=150, obligatorio=False)
+    if err:
+        errores.append(err)
+
+    desc_limpia, err = validar_texto_descriptivo(descripcion, "La descripción de la queja", min_len=10, max_len=500, obligatorio=True)
+    if err:
+        errores.append(err)
 
     if errores:
         return None, errores
@@ -1467,8 +1537,8 @@ def crear_denuncia_bd(
             if not cf:
                 return None, ["La categoría seleccionada no existe en la base de datos."]
 
-            # Si no llegó id_departamento desde el formulario, se autocompleta desde la categoría
-            depto_id = depto_id or str(cf[2]).strip()
+            # El departamento SIEMPRE se deriva de la categoría (no manipulable)
+            depto_id = str(cf[2]).strip()
 
             cur.execute("SELECT id, Nombre FROM dbo.Zonas WHERE id = ?", (zona_id,))
             zf = cur.fetchone()
@@ -2688,17 +2758,22 @@ def completar_ruta_denuncia_bd(
     errores = []
     rid = (id_ruta or "").strip()
     iid = (id_inspector or "").strip()
-    es_emr = (es_emergencia or "no").strip().lower() == "si"
+    es_emr_raw = (es_emergencia or "no").strip().lower()
+    if es_emr_raw not in ("si", "no"):
+        errores.append("El campo '¿Es emergencia?' solo admite 'Sí' o 'No'.")
+    es_emr = es_emr_raw == "si"
     emr_id = (id_emergencia or "").strip() if es_emr else None
 
     if es_emr and not emr_id:
         errores.append("Seleccionó que es una emergencia: busque y elija el nombre de la emergencia.")
 
-    ref_txt = (referencia or "").strip()
-    if ref_txt and len(ref_txt) > 255:
-        errores.append("La referencia no puede exceder 255 caracteres.")
+    ref_txt, err = validar_texto_descriptivo(referencia, "La referencia del lugar", min_len=5, max_len=150, obligatorio=False)
+    if err:
+        errores.append(err)
 
-    desc_txt = (descripcion or "").strip()
+    desc_txt, err = validar_texto_descriptivo(descripcion, "La descripción de la inspección", min_len=10, max_len=500, obligatorio=False)
+    if err:
+        errores.append(err)
 
     if errores:
         return None, errores
@@ -2820,7 +2895,10 @@ def crear_incidencia_directa_bd(
     """
     errores = []
     iid = (id_inspector or "").strip()
-    es_emr = (es_emergencia or "no").strip().lower() == "si"
+    es_emr_raw = (es_emergencia or "no").strip().lower()
+    if es_emr_raw not in ("si", "no"):
+        errores.append("El campo '¿Es emergencia?' solo admite 'Sí' o 'No'.")
+    es_emr = es_emr_raw == "si"
     emr_id = (id_emergencia or "").strip() if es_emr else None
 
     if es_emr and not emr_id:
@@ -2834,22 +2912,19 @@ def crear_incidencia_directa_bd(
     if not zona_id:
         errores.append("Seleccione una zona válida de la lista.")
 
-    lat_dec, err = _parsear_coordenada(lat_txt, -90, 90, "latitud")
-    if err:
-        errores.append(err)
-    lng_dec, err = _parsear_coordenada(lng_txt, -180, 180, "longitud")
+    lat_dec, lng_dec, errs_coord = validar_coordenadas_municipio(lat_txt, lng_txt)
+    errores.extend(errs_coord)
+
+    ref_limpia, err = validar_texto_descriptivo(referencia, "La referencia del lugar", min_len=5, max_len=150, obligatorio=True)
     if err:
         errores.append(err)
 
-    ref_limpia = (referencia or "").strip()
-    if len(ref_limpia) < 3:
-        errores.append("Debe indicar una referencia del lugar (mínimo 3 caracteres).")
-    elif len(ref_limpia) > 255:
-        errores.append("La referencia no puede exceder 255 caracteres.")
+    desc_limpia, err = validar_texto_descriptivo(descripcion, "La descripción de la incidencia", min_len=20, max_len=500, obligatorio=True)
+    if err:
+        errores.append(err)
 
-    desc_limpia = (descripcion or "").strip()
-    if len(desc_limpia) < 5:
-        errores.append("Debe ingresar una descripción de la incidencia (mínimo 5 caracteres).")
+    if not rutas_fotos:
+        errores.append("Debe adjuntar al menos una fotografía de evidencia (.jpg o .png).")
 
     if errores:
         return None, errores
@@ -2977,10 +3052,16 @@ def crear_orden_trabajo_bd(
 
     if not cua_id:
         errores.append("Seleccione una cuadrilla válida de la lista.")
-    if len(instr_limpia) < 5:
-        errores.append("Ingrese las instrucciones de la orden de trabajo (mínimo 5 caracteres).")
-    if len(desc_limpia) < 5:
-        errores.append("Ingrese la descripción del trabajo a realizar (mínimo 5 caracteres).")
+    instr_limpia, err = validar_texto_descriptivo(
+        instrucciones, "Las instrucciones técnicas de la orden de trabajo", min_len=10, max_len=1000, obligatorio=True
+    )
+    if err:
+        errores.append(err)
+    desc_limpia, err = validar_texto_descriptivo(
+        descripcion, "La descripción del trabajo", min_len=5, max_len=1000, obligatorio=True
+    )
+    if err:
+        errores.append(err)
 
     # Validar lista opcional de materiales [(id_inventario, cantidad_int), ...]
     materiales_validados = []
@@ -2998,10 +3079,10 @@ def crear_orden_trabajo_bd(
             continue
         try:
             cant_int = int(cant_txt)
-            if cant_int <= 0:
+            if cant_int <= 0 or cant_int > 10000:
                 raise ValueError
         except ValueError:
-            errores.append("La cantidad de cada material debe ser un número entero mayor que 0.")
+            errores.append("La cantidad de cada material debe ser un número entero entre 1 y 10,000.")
             continue
         vistos.add(inv_id)
         materiales_validados.append((inv_id, cant_int))
@@ -3390,7 +3471,10 @@ def crear_registro_rio_ulua_bd(id_inspector, cota_max_raw):
         raise db.ErrorConexionBD(f"Error al crear registro del Río Ulúa en BD: {exc}") from exc
 
 
-UNIDADES_MEDIDA_SUGERIDAS = ["KG", "M3", "L", "M", "UND", "GAL", "BOLSA", "CAJA"]
+UNIDADES_MEDIDA_CATALOGO = (
+    "BOLSA", "CAJA", "GAL", "KG", "L", "LB", "M", "M2", "M3", "PZA", "ROLLO", "SAC", "TON", "UND",
+)
+UNIDADES_MEDIDA_SUGERIDAS = list(UNIDADES_MEDIDA_CATALOGO)
 
 
 def obtener_articulo_inventario_bd(inv_id):
@@ -3420,12 +3504,12 @@ def obtener_articulo_inventario_bd(inv_id):
 
 def _validar_articulo_inventario(nombre, presentacion_raw, unidad_raw):
     errores = []
-    nom = (nombre or "").strip()
+    nom = " ".join((nombre or "").strip().split())
     uni = (unidad_raw or "").strip().upper()
     pres_txt = str(presentacion_raw or "").strip().replace(",", ".")
 
-    if len(nom) < 2 or len(nom) > 150:
-        errores.append("El nombre del artículo es obligatorio (entre 2 y 150 caracteres).")
+    if len(nom) < 2 or len(nom) > 150 or sum(c.isalpha() for c in nom) < 2:
+        errores.append("El nombre del artículo es obligatorio (entre 2 y 150 caracteres y debe contener letras).")
 
     pres_dec = None
     if not pres_txt:
@@ -3438,8 +3522,11 @@ def _validar_articulo_inventario(nombre, presentacion_raw, unidad_raw):
         except (InvalidOperation, ValueError):
             errores.append("La cantidad de presentación debe ser un número decimal válido (ej. 50.00).")
 
-    if not uni or len(uni) > 50:
-        errores.append("La unidad de medida es obligatoria (ej. KG, M3, L, M; máximo 50 caracteres).")
+    if uni not in UNIDADES_MEDIDA_CATALOGO:
+        errores.append(
+            "Seleccione una unidad de medida válida del catálogo cerrado "
+            f"({', '.join(UNIDADES_MEDIDA_CATALOGO)})."
+        )
 
     return nom, pres_dec, uni, errores
 
@@ -4707,28 +4794,28 @@ def actualizar_denuncia_inspector_bd(
     if not zona_id:
         errores.append("Seleccione una zona válida de la lista.")
 
-    nombre_limpio = " ".join((nombre_denunciante or "").strip().split()) or None
-    if nombre_limpio and len(nombre_limpio) > 150:
-        errores.append("El nombre del denunciante no puede exceder 150 caracteres.")
+    nombre_raw = (nombre_denunciante or "").strip()
+    if nombre_raw:
+        nombre_limpio, err = validar_nombre_persona(nombre_raw, "Nombre del denunciante")
+        if err:
+            errores.append(err)
+    else:
+        nombre_limpio = None
 
-    contacto_limpio = " ".join((contacto or "").strip().split()) or None
-    if contacto_limpio and len(contacto_limpio) > 150:
-        errores.append("El contacto no puede exceder 150 caracteres.")
-
-    lat_dec, err = _parsear_coordenada(lat_txt, -90, 90, "latitud")
-    if err:
-        errores.append(err)
-    lng_dec, err = _parsear_coordenada(lng_txt, -180, 180, "longitud")
+    contacto_limpio, err = validar_telefono_hn(contacto, obligatorio=False)
     if err:
         errores.append(err)
 
-    ref_limpia = (referencia or "").strip() or None
-    if ref_limpia and len(ref_limpia) > 255:
-        errores.append("La referencia no puede exceder 255 caracteres.")
+    lat_dec, lng_dec, errs_coord = validar_coordenadas_municipio(lat_txt, lng_txt)
+    errores.extend(errs_coord)
 
-    desc_limpia = (descripcion or "").strip()
-    if len(desc_limpia) < 5:
-        errores.append("Describa los detalles de la queja (mínimo 5 caracteres).")
+    ref_limpia, err = validar_texto_descriptivo(referencia, "La referencia del lugar", min_len=5, max_len=150, obligatorio=False)
+    if err:
+        errores.append(err)
+
+    desc_limpia, err = validar_texto_descriptivo(descripcion, "La descripción de la queja", min_len=10, max_len=500, obligatorio=True)
+    if err:
+        errores.append(err)
 
     if errores:
         return None, errores

@@ -65,16 +65,17 @@
                         <span class="campo-ayuda">Campo obligatorio (entre 2 y 150 caracteres).</span>
                     </label>
 
-                    <label for="fecha_inicio">
-                        Fecha y hora de inicio
-                        <input id="fecha_inicio" name="fecha_inicio" type="datetime-local" value="{{ valores.fecha_inicio }}" required>
-                        <span class="campo-ayuda">Puede seleccionar una fecha pasada si el evento se registra tarde.</span>
+                    <label for="fecha_inicio_vista">
+                        Fecha y hora de inicio ({{ 'registrada' if editando else 'automática' }})
+                        <input id="fecha_inicio_vista" type="text" value="{{ fecha_inicio_vista }}" readonly disabled
+                               style="background:#f8fafc; font-weight:600; color:#1e293b; cursor:not-allowed;">
+                        <span class="campo-ayuda">{{ 'Fecha original capturada al crear el evento (no editable).' if editando else 'Se captura automáticamente la fecha y hora exacta al registrar la emergencia.' }}</span>
                     </label>
 
                     <label for="fecha_fin">
                         Fecha y hora de fin (opcional)
-                        <input id="fecha_fin" name="fecha_fin" type="datetime-local" value="{{ valores.fecha_fin }}">
-                        <span class="campo-ayuda">Puede dejarla vacía mientras siga activa y llenarla luego editando el registro.</span>
+                        <input id="fecha_fin" name="fecha_fin" type="datetime-local" min="{{ fecha_fin_min }}" value="{{ valores.fecha_fin }}">
+                        <span class="campo-ayuda">Debe ser igual o posterior a la fecha de inicio; puede quedar vacía mientras siga activa.</span>
                     </label>
                 </div>
             </div>

@@ -76,7 +76,7 @@
                 <div class="form-grid-2">
                     <label class="campo-full" for="referencia">
                         Referencia (opcional)
-                        <textarea id="referencia" name="referencia" maxlength="255" rows="2"
+                        <textarea id="referencia" name="referencia" maxlength="150" rows="2"
                                   placeholder="Si lo deja vacío, heredará: {{ denuncia.referencia or 'Sin referencia' }}"
                                   style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;">{{ valores.referencia }}</textarea>
                         <span class="campo-ayuda">Si queda vacío, heredará automáticamente la referencia de la denuncia.</span>
@@ -84,7 +84,7 @@
 
                     <label class="campo-full" for="descripcion">
                         Descripción de la inspección (opcional)
-                        <textarea id="descripcion" name="descripcion" rows="4"
+                        <textarea id="descripcion" name="descripcion" maxlength="500" rows="4"
                                   placeholder="Si la deja vacía, heredará: {{ denuncia.descripcion or 'Sin descripción' }}"
                                   style="width:100%; margin-top:6px; padding:11px 12px; font:inherit; border:1px solid var(--borde); border-radius:10px; resize:vertical;">{{ valores.descripcion }}</textarea>
                         <span class="campo-ayuda">Si queda vacía, heredará automáticamente la descripción de la denuncia.</span>
@@ -92,8 +92,8 @@
 
                     <label class="campo-full" for="fotos">
                         Fotos de evidencia (puede seleccionar varias imágenes)
-                        <input id="fotos" name="fotos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
-                        <span class="campo-ayuda">Se guardarán en <code>dbo.Incidencias_Fotos</code> (IFT-2026-000XXX). La fecha se registra automáticamente al enviar.</span>
+                        <input id="fotos" name="fotos" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple>
+                        <span class="campo-ayuda">Solo imágenes .jpg o .png (mayor a 0 KB y máximo 10 MB). Se guardarán en <code>dbo.Incidencias_Fotos</code> (IFT-2026-000XXX). La fecha se registra automáticamente al enviar.</span>
                         <div class="fotos-galeria" id="preview-fotos"></div>
                     </label>
                 </div>
